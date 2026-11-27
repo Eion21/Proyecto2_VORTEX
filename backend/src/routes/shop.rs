@@ -57,6 +57,8 @@ struct CatalogQuery {
     q: Option<String>,
     categoria_id: Option<i32>,
     categoria: Option<String>,
+    #[serde(default)]
+    pub tipo_producto_id: Option<i32>,
     tipo_producto: Option<String>,
     marca_id: Option<i32>,
     marca: Option<String>,
@@ -97,6 +99,10 @@ struct CheckoutBody {
     metodo_pago_id: Option<i32>,
     #[serde(default)]
     codigo_promocion: Option<String>,
+    /// Tipo de entrega pedido por el cliente (`"FisicoSimulado"` / `"Digital"`).
+    /// Opcional: las llamadas antiguas que no lo envían siguen funcionando.
+    #[serde(default)]
+    pub tipo_entrega: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -202,6 +208,22 @@ fn carrito_from_results(results: &[Vec<Row>]) -> Result<Value, AppError> {
     Ok(obj(carrito))
 }
 
+/// Zona de envío `DIGITAL` (tarifa 0) sembrada en `sql/02_datos.sql`; es la
+/// única zona con entrega no física.
+const ZONA_DIGITAL: i32 = 1;
+
+/// ¿El checkout es de ENTREGA FÍSICA (simulada)?
+///
+/// Sí cuando el cliente lo pide explícitamente con
+/// `tipo_entrega = "FisicoSimulado"` (comparación insensible a mayúsculas y
+/// espacios) o cuando la zona de envío efectiva NO es `DIGITAL` (`zona_id = 1`).
+fn es_entrega_fisica(tipo_entrega: Option<&str>, zona_efectiva: i32) -> bool {
+    tipo_entrega
+        .map(|t| t.trim().eq_ignore_ascii_case("FisicoSimulado"))
+        .unwrap_or(false)
+        || zona_efectiva != ZONA_DIGITAL
+}
+
 /// Devuelve el carrito FRESCO directamente de `sp_carrito_obtener`.
 async fn carrito_fresco(state: &AppState, cliente_id: i32) -> Result<Value, AppError> {
     let sql = "EXEC dbo.sp_carrito_obtener @cliente_id = @P1;";
@@ -211,11 +233,60 @@ async fn carrito_fresco(state: &AppState, cliente_id: i32) -> Result<Value, AppE
     carrito_from_results(&results)
 }
 
+/// Zona de envío actual del carrito (`resultsets` 0 = líneas, 1 = resumen).
+async fn zona_carrito(state: &AppState, cliente_id: i32) -> Result<Option<i32>, AppError> {
+    let sql = "EXEC dbo.sp_carrito_obtener @cliente_id = @P1;";
+    let mut q = tiberius::Query::new(sql);
+    q.bind(cliente_id);
+    let results = sp_exec(state, q).await?;
+    Ok(results
+        .get(1)
+        .and_then(|rs| rs.first())
+        .and_then(|r| row_opt_i32(r, "zona_envio_id")))
+}
+
+/// `direccion_id` de la dirección activa principal del cliente.
+///
+/// Usa `sp_listar_direcciones` (ya ordena `es_principal DESC, direccion_id`):
+/// se prefiere la fila con `es_principal = true` y, si ninguna la tiene, la
+/// primera fila activa. `None` cuando el cliente no tiene direcciones activas
+/// (el SP de checkout lanzará entonces su error 400 de negocio).
+async fn direccion_principal_cliente(
+    state: &AppState,
+    cliente_id: i32,
+) -> Result<Option<i32>, AppError> {
+    let sql = "EXEC dbo.sp_listar_direcciones @cliente_id = @P1;";
+    let mut q = tiberius::Query::new(sql);
+    q.bind(cliente_id);
+    let results = sp_exec(state, q).await?;
+    let filas: &[Row] = results.first().map(Vec::as_slice).unwrap_or(&[]);
+
+    // Filas activas (el SP ya filtra `activo = 1`, se revalida por robustez).
+    let activas: Vec<&Row> = filas
+        .iter()
+        .filter(|r| row_opt_bool(r, "activo").unwrap_or(true))
+        .collect();
+
+    let principal = activas
+        .iter()
+        .find(|r| row_opt_bool(r, "es_principal").unwrap_or(false));
+
+    let elegida = principal.or_else(|| activas.first());
+    Ok(elegida.and_then(|r| row_opt_i32(r, "direccion_id")).filter(|d| *d > 0))
+}
+
 // ---------------------------------------------------------------------------
 // Facetas: parser de los 6 resultsets de sp_facetas_catalogo
 // ---------------------------------------------------------------------------
 
 async fn facetas_value(state: &AppState) -> Result<Value, AppError> {
+    Ok(facetas_crudo(state).await?.0)
+}
+
+/// Igual que [`facetas_value`] pero devuelve también las filas crudas del
+/// resultset de TIPOS (resultset 3 de `sp_facetas_catalogo`) para resolver
+/// `tipo_producto_id → nombre` sin una segunda llamada al SP.
+async fn facetas_crudo(state: &AppState) -> Result<(Value, Vec<Map<String, Value>>), AppError> {
     let q = tiberius::Query::new("EXEC dbo.sp_facetas_catalogo;");
     let results = sp_exec(state, q).await?;
 
@@ -238,7 +309,7 @@ async fn facetas_value(state: &AppState) -> Result<Value, AppError> {
         })
         .unwrap_or((0.0, 0.0, 0));
 
-    Ok(json!({
+    let facetas = json!({
         "marcas": marcas,
         "categorias": categorias,
         "tipos": tipos,
@@ -247,7 +318,34 @@ async fn facetas_value(state: &AppState) -> Result<Value, AppError> {
         "precio_min": precio_min,
         "precio_max": precio_max,
         "total_productos": total_productos,
-    }))
+    });
+
+    let tipos_crudos: Vec<Map<String, Value>> = results
+        .get(2)
+        .map(|rs| rs.iter().map(row_to_json).collect())
+        .unwrap_or_default();
+
+    Ok((facetas, tipos_crudos))
+}
+
+/// Resuelve el NOMBRE exacto de un tipo de producto a partir de su id usando las
+/// filas ya cargadas de `sp_facetas_catalogo` (resultset 3 `tipos`).
+///
+/// `None` = el id no existe entre los tipos con productos activos; el llamador
+/// debe devolver una lista vacía en lugar de ignorar el filtro.
+fn tipo_nombre_por_id(tipos: &[Map<String, Value>], tipo_producto_id: i32) -> Option<String> {
+    tipos
+        .iter()
+        .find(|t| {
+            t.get("tipo_producto_id")
+                .and_then(Value::as_i64)
+                .map(|v| v as i32)
+                == Some(tipo_producto_id)
+        })
+        .and_then(|t| t.get("nombre"))
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 // ---------------------------------------------------------------------------
@@ -333,7 +431,6 @@ async fn catalog(
     // Normalización mínima en memoria (los SP revalidan todo en BD).
     let texto = norm_opt(q.q.clone());
     let categoria_nombre = norm_opt(q.categoria.clone());
-    let tipo = norm_opt(q.tipo_producto.clone());
     let marca_nombre = norm_opt(q.marca.clone());
     let plataforma_nombre = norm_opt(q.plataforma.clone());
     let region_codigo = norm_opt(q.region.clone());
@@ -342,37 +439,66 @@ async fn catalog(
     let solo_ofertas = q.solo_ofertas.unwrap_or(false);
     let solo_destacados = q.solo_destacados.unwrap_or(false);
 
-    // Orden EXACTO de parámetros de sp_buscar_productos:
-    // @q, @categoria_id, @categoria_nombre, @tipo_producto, @marca_id,
-    // @marca_nombre, @plataforma_id, @plataforma_nombre, @region_id,
-    // @region_codigo, @precio_min, @precio_max, @solo_ofertas, @solo_destacados
-    let sql = "EXEC dbo.sp_buscar_productos \
-               @q = @P1, @categoria_id = @P2, @categoria_nombre = @P3, @tipo_producto = @P4, \
-               @marca_id = @P5, @marca_nombre = @P6, @plataforma_id = @P7, \
-               @plataforma_nombre = @P8, @region_id = @P9, @region_codigo = @P10, \
-               @precio_min = @P11, @precio_max = @P12, @solo_ofertas = @P13, \
-               @solo_destacados = @P14;";
+    // `sp_buscar_productos` filtra el tipo por NOMBRE (`@tipo_producto
+    // NVARCHAR(40)` comparado con `tp.nombre = @tipo_norm`), no por id. Cuando
+    // el cliente envía `tipo_producto_id` (y no un nombre) se resuelve el nombre
+    // exacto con las facetas de `sp_facetas_catalogo`, que se piden ANTES del
+    // buscador SOLO en ese caso y luego se reutilizan en la respuesta (una sola
+    // llamada a `sp_facetas_catalogo` por request).
+    let tipo_producto_id = q.tipo_producto_id.filter(|id| *id > 0);
+    let mut tipo = norm_opt(q.tipo_producto.clone());
+    let mut facetas_previas: Option<Value> = None;
+    let mut tipo_id_desconocido = false;
+    if tipo.is_none() {
+        if let Some(id) = tipo_producto_id {
+            let (facets, tipos) = facetas_crudo(&state).await?;
+            tipo = tipo_nombre_por_id(&tipos, id);
+            // Id inexistente entre los tipos con productos activos: se respeta
+            // el filtro devolviendo `productos: []` (con facetas) en vez de
+            // ignorarlo y listar todo el catálogo.
+            tipo_id_desconocido = tipo.is_none();
+            facetas_previas = Some(facets);
+        }
+    }
 
-    let mut query = tiberius::Query::new(sql);
-    query.bind(texto.as_deref());
-    query.bind(q.categoria_id);
-    query.bind(categoria_nombre.as_deref());
-    query.bind(tipo.as_deref());
-    query.bind(q.marca_id);
-    query.bind(marca_nombre.as_deref());
-    query.bind(q.plataforma_id);
-    query.bind(plataforma_nombre.as_deref());
-    query.bind(q.region_id);
-    query.bind(region_codigo.as_deref());
-    query.bind(precio_min);
-    query.bind(precio_max);
-    query.bind(solo_ofertas);
-    query.bind(solo_destacados);
+    let productos = if tipo_id_desconocido {
+        Vec::new()
+    } else {
+        // Orden EXACTO de parámetros de sp_buscar_productos:
+        // @q, @categoria_id, @categoria_nombre, @tipo_producto, @marca_id,
+        // @marca_nombre, @plataforma_id, @plataforma_nombre, @region_id,
+        // @region_codigo, @precio_min, @precio_max, @solo_ofertas, @solo_destacados
+        let sql = "EXEC dbo.sp_buscar_productos \
+                   @q = @P1, @categoria_id = @P2, @categoria_nombre = @P3, @tipo_producto = @P4, \
+                   @marca_id = @P5, @marca_nombre = @P6, @plataforma_id = @P7, \
+                   @plataforma_nombre = @P8, @region_id = @P9, @region_codigo = @P10, \
+                   @precio_min = @P11, @precio_max = @P12, @solo_ofertas = @P13, \
+                   @solo_destacados = @P14;";
 
-    let results = sp_exec(&state, query).await?;
-    let productos = results.first().map(|rs| rows_to_json(rs)).unwrap_or_default();
+        let mut query = tiberius::Query::new(sql);
+        query.bind(texto.as_deref());
+        query.bind(q.categoria_id);
+        query.bind(categoria_nombre.as_deref());
+        query.bind(tipo.as_deref());
+        query.bind(q.marca_id);
+        query.bind(marca_nombre.as_deref());
+        query.bind(q.plataforma_id);
+        query.bind(plataforma_nombre.as_deref());
+        query.bind(q.region_id);
+        query.bind(region_codigo.as_deref());
+        query.bind(precio_min);
+        query.bind(precio_max);
+        query.bind(solo_ofertas);
+        query.bind(solo_destacados);
 
-    let facetas = facetas_value(&state).await?;
+        let results = sp_exec(&state, query).await?;
+        results.first().map(|rs| rows_to_json(rs)).unwrap_or_default()
+    };
+
+    let facetas = match facetas_previas {
+        Some(facets) => facets,
+        None => facetas_value(&state).await?,
+    };
 
     Ok(Json(json!({ "productos": productos, "facetas": facetas })))
 }
@@ -621,11 +747,31 @@ async fn checkout(
     }
 
     let codigo_promocion = norm_opt(body.codigo_promocion);
-    let direccion_id = body.direccion_id.filter(|d| *d > 0);
-    let zona_envio_id = body.zona_envio_id.filter(|z| *z > 0);
     let metodo_pago_id = body.metodo_pago_id.unwrap_or(1);
     let usuario_id: Option<i32> = Some(claims.sub);
     let delay_segundos = 0; // la prueba de concurrencia usa SQL directo
+
+    // Zona efectiva = la enviada o, si no se envió, la que ya tiene el carrito
+    // (`sp_confirmar_pedido` hace el mismo COALESCE). Se usa solo para decidir
+    // si la entrega es física; el SP revalida todo.
+    let zona_pedida = body.zona_envio_id.filter(|z| *z > 0);
+    let zona_efectiva = match zona_pedida {
+        Some(z) => z,
+        None => zona_carrito(&state, cliente_id).await?.unwrap_or(1),
+    };
+    let entrega_fisica = es_entrega_fisica(body.tipo_entrega.as_deref(), zona_efectiva);
+
+    // Respaldo seguro: si la entrega es física y no llegó `direccion_id`, se
+    // resuelve la dirección activa principal del cliente con
+    // `sp_listar_direcciones` (100 % SP, cero tablas base). Si el cliente no
+    // tiene direcciones activas se deja `None` a propósito para que
+    // `sp_confirmar_pedido` emita su 400 real
+    // ("La entrega física simulada requiere una dirección de envío del cliente.").
+    let mut direccion_id = body.direccion_id.filter(|d| *d > 0);
+    if direccion_id.is_none() && entrega_fisica {
+        direccion_id = direccion_principal_cliente(&state, cliente_id).await?;
+    }
+    let zona_envio_id = zona_pedida;
 
     // @nuevo_pedido_id OUTPUT → SELECT final; el SP ya emite su resultset de
     // confirmación ANTES (pedido_id, estado, subtotal, descuento, envío,
@@ -784,4 +930,68 @@ async fn create_review(
         })?;
 
     Ok((StatusCode::CREATED, Json(obj(row_to_json(row)))).into_response())
+}
+
+// ---------------------------------------------------------------------------
+// Tests de la resolución de filtros del catálogo y del respaldo de checkout
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fila(pares: &[(&str, Value)]) -> Map<String, Value> {
+        pares
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect()
+    }
+
+    /// `?tipo_producto_id=3` se traduce al nombre exacto del tipo (`Skins`),
+    /// que es lo que `sp_buscar_productos` compara en `tp.nombre = @tipo_norm`.
+    #[test]
+    fn tipo_nombre_por_id_resuelve_el_nombre_exacto() {
+        let tipos = vec![
+            fila(&[("tipo_producto_id", json!(1)), ("nombre", json!("Licencias"))]),
+            fila(&[("tipo_producto_id", json!(3)), ("nombre", json!("Skins"))]),
+        ];
+        assert_eq!(tipo_nombre_por_id(&tipos, 3).as_deref(), Some("Skins"));
+        assert_eq!(tipo_nombre_por_id(&tipos, 1).as_deref(), Some("Licencias"));
+    }
+
+    /// Un id inexistente devuelve `None`: el handler responde `productos: []`
+    /// en vez de ignorar el filtro y listar todo el catálogo.
+    #[test]
+    fn tipo_nombre_por_id_desconocido_es_none() {
+        let tipos = vec![fila(&[
+            ("tipo_producto_id", json!(2)),
+            ("nombre", json!("Suscripciones")),
+        ])];
+        assert!(tipo_nombre_por_id(&tipos, 99).is_none());
+        assert!(tipo_nombre_por_id(&[], 2).is_none());
+    }
+
+    /// El nombre se normaliza (trim) y los tipos sin nombre no resuelven.
+    #[test]
+    fn tipo_nombre_por_id_recorta_y_descarta_vacios() {
+        let tipos = vec![
+            fila(&[("tipo_producto_id", json!(5)), ("nombre", json!("  Skins  "))]),
+            fila(&[("tipo_producto_id", json!(6)), ("nombre", json!("   "))]),
+        ];
+        assert_eq!(tipo_nombre_por_id(&tipos, 5).as_deref(), Some("Skins"));
+        assert!(tipo_nombre_por_id(&tipos, 6).is_none());
+    }
+
+    /// La entrega física se activa por `tipo_entrega` O por zona distinta de
+    /// DIGITAL (1), y `tipo_entrega` se compara sin distinguir mayúsculas.
+    #[test]
+    fn entrega_fisica_segun_tipo_y_zona() {
+        assert!(es_entrega_fisica(Some("FisicoSimulado"), ZONA_DIGITAL));
+        assert!(es_entrega_fisica(Some("  fisicosimulado "), ZONA_DIGITAL));
+        assert!(es_entrega_fisica(None, 2));
+        assert!(es_entrega_fisica(Some("Digital"), 3));
+        assert!(!es_entrega_fisica(None, ZONA_DIGITAL));
+        assert!(!es_entrega_fisica(Some("Digital"), ZONA_DIGITAL));
+        assert!(!es_entrega_fisica(Some(""), ZONA_DIGITAL));
+    }
 }

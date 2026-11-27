@@ -23,8 +23,9 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -108,8 +109,42 @@ fn build_router(state: AppState, frontend_dir: &Path) -> Router {
         // Fallback: sirve `frontend/`; si la ruta no existe, entrega index.html
         // (SPA con rutas en hash, así que el fallback es solo una red de seguridad).
         .fallback_service(static_files)
+        // Etapa 1.3: nunca dejar que el navegador reutilice un `.js`/`.css`
+        // cacheado (el frontend se recompila con frecuencia y quedaría
+        // desincronizado). Se declara después de `fallback_service` para que el
+        // middleware también envuelva la respuesta del `ServeDir`.
+        .layer(axum::middleware::from_fn(no_cache_assets))
         .layer(cors_layer())
         .layer(TraceLayer::new_for_http())
+}
+
+/// ¿La ruta pedida corresponde a un asset estático que no debe cachearse?
+///
+/// Solo `.js` y `.css` (comparación **case-sensitive**: `.JS`/`.CSS` no
+/// cuentan, igual que en los ficheros que genera el proyecto). El resto queda
+/// intacto: `index.html` y `/api/*` siguen cacheables por el navegador.
+///
+/// Se recorta cualquier query string o fragmento (`?v=arcade2`, `#hash`) antes
+/// de mirar la extensión. El middleware pasa `req.uri().path()`, que ya lo
+/// excluye, pero esta normalización hace la función correcta por sí sola
+/// (defensa en profundidad si otro llamador pasa el URI completo).
+fn wants_no_cache(path: &str) -> bool {
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    path.ends_with(".js") || path.ends_with(".css")
+}
+
+/// Middleware que añade `Cache-Control: no-cache` a las respuestas de `.js`/`.css`.
+///
+/// Se ejecuta después del `ServeDir` (necesita la respuesta ya generada). No
+/// toca `/api/*` ni `index.html` porque `wants_no_cache` filtra por extensión.
+async fn no_cache_assets(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    let mut res = next.run(req).await;
+    if wants_no_cache(&path) {
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    res
 }
 
 /// CORS con credenciales: el frontend puede abrirse desde `file://`,
@@ -298,6 +333,88 @@ mod tests {
         assert_eq!(
             cookie_header("valor con\nsalto").to_str().unwrap(),
             "vortex_token="
+        );
+    }
+
+    /// Etapa 1.3: solo `.js`/`.css` deben recibir `Cache-Control: no-cache`.
+    /// `index.html` y la API quedan cacheables de forma normal.
+    #[test]
+    fn wants_no_cache_only_for_js_and_css() {
+        // Assets que SÍ deben revalidarse siempre.
+        assert!(wants_no_cache("/js/app.js"), "/js/app.js debe ser no-cache");
+        assert!(
+            wants_no_cache("/css/app.css"),
+            "/css/app.css debe ser no-cache"
+        );
+        // La ruta anidada también funciona (solo importa la extensión).
+        assert!(wants_no_cache("/js/vendor/arcade2.js"));
+
+        // El query string NO debe romper la detección: `uri().path()` ya lo
+        // excluye y, además, `wants_no_cache` lo recorta por defensa.
+        assert!(
+            wants_no_cache("/js/app.js?v=arcade2"),
+            "el query string no debe impedir detectar el asset"
+        );
+        assert!(wants_no_cache("/css/app.css?v=arcade2"));
+
+        // Documentos y API: caché normal, sin cabecera especial.
+        for path in [
+            "/",
+            "/index.html",
+            "/api/catalog",
+            "/api/account/orders/1/print",
+            "/api/health",
+        ] {
+            assert!(
+                !wants_no_cache(path),
+                "`{path}` no debe recibir no-cache (caché normal)"
+            );
+        }
+
+        // Comparación case-sensitive documentada: el proyecto no genera `.JS`.
+        assert!(!wants_no_cache("/js/app.JS"));
+    }
+
+    /// Comprueba que `build_router` cablea el middleware y que el valor
+    /// insertado es exactamente `no-cache`.
+    #[test]
+    fn build_router_wires_no_cache_middleware() {
+        let source = include_str!("main.rs");
+
+        // El middleware está cableado en el router, solo en líneas de código.
+        let wired = source.lines().any(|line| {
+            let code = line.trim_start();
+            !code.starts_with("//")
+                && code.contains(".layer(axum::middleware::from_fn(no_cache_assets))")
+        });
+        assert!(
+            wired,
+            "build_router debe cablear `.layer(axum::middleware::from_fn(no_cache_assets))`"
+        );
+
+        // Y la cabecera insertada es literalmente `no-cache`.
+        assert!(
+            source.contains("HeaderValue::from_static(\"no-cache\")"),
+            "el middleware debe insertar exactamente `no-cache`"
+        );
+    }
+
+    /// El middleware debe registrarse **después** de `fallback_service`: el
+    /// `ServeDir` genera la respuesta y solo entonces se puede añadir la
+    /// cabecera. Si alguien lo moviera antes, los `.js`/`.css` dejarían de
+    /// recibirla silenciosamente.
+    #[test]
+    fn no_cache_middleware_is_registered_after_fallback() {
+        let source = include_str!("main.rs");
+        let fallback = source
+            .find(".fallback_service(static_files)")
+            .expect("build_router debe declarar `.fallback_service(static_files)`");
+        let middleware = source
+            .find(".layer(axum::middleware::from_fn(no_cache_assets))")
+            .expect("build_router debe cablear el middleware de no-cache");
+        assert!(
+            middleware > fallback,
+            "el middleware de no-cache debe registrarse después de fallback_service"
         );
     }
 }

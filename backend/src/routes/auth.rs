@@ -193,6 +193,7 @@ struct DetallePedido {
 
 /// `sp_obtener_detalle_pedido` devuelve 3 resultsets en orden EXACTO:
 /// 1) encabezado, 2) líneas + códigos digitales, 3) historial de estados.
+///
 /// Los códigos protegidos se enmascaran salvo pedido Enviado/Entregado con
 /// código en estado `Entregado` (revelación biblioteca digital §2.1).
 async fn cargar_detalle_pedido(
@@ -896,44 +897,57 @@ fn order_print_html(detalle: &DetallePedido) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VÓRTEX · Comprobante de pedido #{pid}</title>
 <style>
-  :root {{ --papel: #F1E4CD; --tinta: #0038A8; }}
+  :root {{ --papel: #FFFFFF; --tinta: #0A0E1A; --borde: #2B3A5C; }}
   * {{ box-sizing: border-box; }}
-  body {{ margin: 0; padding: 24px; background: var(--papel); color: var(--tinta);
-         font-family: "Courier New", "IBM Plex Mono", monospace; }}
-  .page {{ max-width: 820px; margin: 0 auto; background: #fff; padding: 32px;
-           border: 3px solid var(--tinta); box-shadow: 8px 8px 0 var(--tinta); }}
-  h1 {{ margin: 0 0 4px; font-size: 26px; letter-spacing: 2px; text-transform: uppercase; }}
-  .riso-tag {{ display: inline-block; border: 2px solid var(--tinta); padding: 2px 10px;
-               font-weight: bold; margin-bottom: 12px; }}
-  h2 {{ font-size: 15px; text-transform: uppercase; letter-spacing: 1px;
-        border-bottom: 2px solid var(--tinta); padding-bottom: 4px; margin-top: 28px; }}
-  p {{ margin: 4px 0; font-size: 13px; }}
-  small {{ font-size: 11px; }}
+  html, body {{ background: #FFFFFF; color: #0A0E1A; }}
+  body {{ margin: 0; padding: 24px; background: #FFFFFF; color: #0A0E1A;
+         font-family: "Courier New", "IBM Plex Mono", monospace;
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+  .page {{ max-width: 820px; margin: 0 auto; background: #FFFFFF; color: #0A0E1A;
+           padding: 32px; border: 2px solid var(--borde); box-shadow: none; }}
+  h1 {{ margin: 0 0 4px; font-size: 26px; letter-spacing: 2px; text-transform: uppercase;
+        color: #0A0E1A; }}
+  .riso-tag {{ display: inline-block; border: 2px solid var(--borde); padding: 2px 10px;
+               font-weight: bold; margin-bottom: 12px; color: #0A0E1A; }}
+  h2 {{ font-size: 15px; text-transform: uppercase; letter-spacing: 1px; color: #0A0E1A;
+        border-bottom: 2px solid var(--borde); padding-bottom: 4px; margin-top: 28px; }}
+  p {{ margin: 4px 0; font-size: 13px; color: #0A0E1A; }}
+  strong {{ color: #0A0E1A; }}
+  small {{ font-size: 11px; color: #0A0E1A; }}
   table {{ width: 100%; border-collapse: collapse; margin-top: 8px; }}
-  th, td {{ border: 1px solid var(--tinta); padding: 6px 8px; font-size: 12px;
-            text-align: left; vertical-align: top; }}
-  th {{ background: var(--papel); text-transform: uppercase; letter-spacing: 1px; }}
+  th, td {{ border: 1px solid var(--borde); padding: 6px 8px; font-size: 12px;
+            text-align: left; vertical-align: top; color: #0A0E1A;
+            background: #FFFFFF; }}
+  th {{ background: #FFFFFF; color: #0A0E1A; text-transform: uppercase; letter-spacing: 1px; }}
   td.num, th.num {{ text-align: right; white-space: nowrap; }}
   .totales {{ margin-top: 12px; width: 320px; margin-left: auto; }}
-  .totales td {{ border: none; padding: 3px 8px; }}
-  .totales .fila-total td {{ border-top: 3px double var(--tinta); font-weight: bold;
+  .totales td {{ border: none; padding: 3px 8px; background: #FFFFFF; }}
+  .totales .fila-total td {{ border-top: 2px solid #0A0E1A; font-weight: bold;
                              font-size: 15px; }}
-  .toolbar {{ margin: 20px 0 0; text-align: center; }}
-  .toolbar button {{ background: var(--tinta); color: var(--papel); border: none;
+  .toolbar {{ margin: 0 0 20px; text-align: center; }}
+  .toolbar button {{ background: #FFFFFF; color: #0A0E1A; border: 2px solid #0A0E1A;
                      padding: 10px 24px; font: inherit; font-weight: bold;
                      cursor: pointer; letter-spacing: 1px; }}
-  .toolbar button:hover {{ opacity: .85; }}
-  ul {{ margin: 6px 0; padding-left: 20px; font-size: 12px; }}
-  li {{ margin: 3px 0; }}
-  code {{ background: var(--papel); padding: 1px 6px; }}
-  .muted {{ opacity: .75; }}
-  .badge {{ border: 2px solid var(--tinta); padding: 2px 8px; font-weight: bold; }}
-  footer {{ margin-top: 28px; text-align: center; font-size: 11px;
+  .toolbar button:hover {{ background: #0A0E1A; color: #FFFFFF; }}
+  ul {{ margin: 6px 0; padding-left: 20px; font-size: 12px; color: #0A0E1A; }}
+  li {{ margin: 3px 0; color: #0A0E1A; }}
+  code {{ background: #FFFFFF; color: #0A0E1A; border: 1px solid var(--borde);
+          padding: 1px 6px; }}
+  .muted {{ color: #0A0E1A; opacity: .8; }}
+  .badge {{ border: 2px solid var(--borde); padding: 2px 8px; font-weight: bold;
+            color: #0A0E1A; }}
+  footer {{ margin-top: 28px; text-align: center; font-size: 11px; color: #0A0E1A;
             text-transform: uppercase; letter-spacing: 2px; }}
   @media print {{
-    body {{ background: #fff; padding: 0; }}
-    .page {{ border: 2px solid var(--tinta); box-shadow: none; max-width: none; }}
-    .toolbar {{ display: none; }}
+    @page {{ margin: 12mm; }}
+    html, body {{ background: #FFFFFF !important; color: #0A0E1A !important;
+                  padding: 0; margin: 0; }}
+    .page {{ border: 2px solid var(--borde); box-shadow: none; max-width: none;
+             background: #FFFFFF !important; padding: 0; }}
+    th, td, p, li, h1, h2, small, code {{ background: #FFFFFF !important;
+                                         color: #0A0E1A !important; }}
+    .toolbar {{ display: none !important; }}
+    a {{ color: #0A0E1A !important; text-decoration: none; }}
   }}
 </style>
 </head>
@@ -1043,4 +1057,66 @@ async fn library(
     // aquí SOLO se revelan códigos entregados.
     let items = results.first().map(|rs| rows_to_json(rs)).unwrap_or_default();
     Ok(Json(json!({ "items": items })))
+}
+
+// ---------------------------------------------------------------------------
+// Tests del comprobante imprimible (fondo blanco, tinta oscura, solo ₡)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn detalle_minimo() -> DetallePedido {
+        let mut pedido = Map::new();
+        pedido.insert("pedido_id".to_string(), json!(7));
+        pedido.insert("estado_actual".to_string(), json!("Confirmado"));
+        pedido.insert("cliente".to_string(), json!("Cliente Demo"));
+        pedido.insert("cliente_correo".to_string(), json!("demo@vortex.cr"));
+        pedido.insert("zona_codigo".to_string(), json!("DIGITAL"));
+        pedido.insert("zona_nombre".to_string(), json!("Digital"));
+        pedido.insert("subtotal".to_string(), json!(1000.0));
+        pedido.insert("descuento_total".to_string(), json!(0.0));
+        pedido.insert("costo_envio".to_string(), json!(0.0));
+        pedido.insert("total".to_string(), json!(1000.0));
+        DetallePedido {
+            pedido,
+            lineas: Vec::new(),
+            historial: Vec::new(),
+        }
+    }
+
+    /// El comprobante usa fondo blanco puro y texto oscuro, tanto en pantalla
+    /// como en `@media print`, y no conserva los colores papel/tinta viejos.
+    #[test]
+    fn comprobante_usa_fondo_blanco_y_texto_oscuro() {
+        let html = order_print_html(&detalle_minimo());
+        assert!(html.contains("background: #FFFFFF"), "falta fondo blanco");
+        assert!(html.contains("color: #0A0E1A"), "falta texto oscuro");
+        assert!(html.contains("@media print"), "falta bloque @media print");
+        assert!(html.contains("#2B3A5C"), "falta color de borde");
+        for viejo in ["#F1E4CD", "#F7EFE0", "#0038A8"] {
+            assert!(!html.contains(viejo), "quedó el color viejo {viejo}");
+        }
+    }
+
+    /// El bloque `@media print` fuerza fondo blanco y tinta oscura con
+    /// `!important` (algunos navegadores ignoran el fondo sin él).
+    #[test]
+    fn bloque_impresion_fuerza_blanco_y_oscuro() {
+        let html = order_print_html(&detalle_minimo());
+        let print = &html[html.find("@media print").expect("@media print")..];
+        assert!(print.contains("background: #FFFFFF !important"));
+        assert!(print.contains("color: #0A0E1A !important"));
+        assert!(print.contains(".toolbar { display: none !important; }"));
+    }
+
+    /// El importe se formatea solo en colones (₡), nunca en euros (€).
+    #[test]
+    fn importes_solo_en_colones() {
+        let html = order_print_html(&detalle_minimo());
+        assert!(html.contains("₡ 1000.00"), "falta el importe en colones");
+        assert!(!html.contains('€'), "el comprobante no debe usar €");
+        assert_eq!(cr(1500.5), "₡ 1500.50");
+    }
 }
