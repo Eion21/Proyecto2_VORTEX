@@ -1,0 +1,182 @@
+Changed database context to 'VortexDB'.
+════ IX_Producto_Filtros : CON índice ════
+producto_id nombre                                                                                                                                                           sku                                      plataforma_id region_id  
+----------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------- ---------------------------------------- ------------- -----------
+Table 'Producto'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_Producto_Filtros : SIN índice (INDEX(0)) ════
+producto_id nombre                                                                                                                                                           sku                                      plataforma_id region_id  
+----------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------- ---------------------------------------- ------------- -----------
+Table 'Producto'. Scan count 1, logical reads 6, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_Pedido_Fecha_Estado : CON índice ════
+pedido_id   cliente_id  total         
+----------- ----------- --------------
+          1           1       53440.00
+          3           2      301000.00
+          5           3      168000.00
+         35           1      135500.00
+          9           5      137650.00
+         11           6       96300.00
+         13           7      200110.00
+         15           8       93500.00
+         17           9      109300.00
+         21          11      209700.00
+         23          12      137200.00
+          4           2      118702.00
+         25          13      218230.00
+         18           9       15000.00
+         27          14       69500.00
+         20          10      158200.00
+         29          15       71500.00
+         33          17      195500.00
+          8           4      179400.00
+         32          16       83800.00
+         34          17       48875.00
+         28          14       20700.00
+Table 'Pedido'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_Pedido_Fecha_Estado : SIN índice (INDEX(0)) ════
+pedido_id   cliente_id  total         
+----------- ----------- --------------
+          1           1       53440.00
+          3           2      301000.00
+          4           2      118702.00
+          5           3      168000.00
+          8           4      179400.00
+          9           5      137650.00
+         11           6       96300.00
+         13           7      200110.00
+         15           8       93500.00
+         17           9      109300.00
+         18           9       15000.00
+         20          10      158200.00
+         21          11      209700.00
+         23          12      137200.00
+         25          13      218230.00
+         27          14       69500.00
+         28          14       20700.00
+         29          15       71500.00
+         32          16       83800.00
+         33          17      195500.00
+         34          17       48875.00
+         35           1      135500.00
+Table 'Pedido'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_DetallePedido_Producto : CON índice ════
+pedido_id   cantidad    precio_unitario_historico
+----------- ----------- -------------------------
+          1           1                  14100.00
+          7           3                  14500.00
+          9           2                  14500.00
+         21           1                  14500.00
+         24           2                  14500.00
+         32           2                  14500.00
+         37           1                  14500.00
+         39           1                  14500.00
+         40           1                  14500.00
+         41           1                  14500.00
+         48           1                  14500.00
+         49           1                  14500.00
+Table 'DetallePedido'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_DetallePedido_Producto : SIN índice (INDEX(0)) ════
+pedido_id   cantidad    precio_unitario_historico
+----------- ----------- -------------------------
+          1           1                  14100.00
+          7           3                  14500.00
+          9           2                  14500.00
+         21           1                  14500.00
+         24           2                  14500.00
+         32           2                  14500.00
+         37           1                  14500.00
+         39           1                  14500.00
+         40           1                  14500.00
+         41           1                  14500.00
+         48           1                  14500.00
+         49           1                  14500.00
+Table 'DetallePedido'. Scan count 1, logical reads 4, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_CodigoDigital_Disponible : CON índice ════
+codigo_id   producto_id
+----------- -----------
+         10           1
+         11           1
+         12           1
+         13           1
+         14           1
+         15           1
+         16           1
+         17           1
+         18           1
+         19           1
+         20           1
+Table 'CodigoDigital'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_CodigoDigital_Disponible : SIN índice (INDEX(0)) ════
+codigo_id   producto_id
+----------- -----------
+         10           1
+         11           1
+         12           1
+         13           1
+         14           1
+         15           1
+         16           1
+         17           1
+         18           1
+         19           1
+         20           1
+Table 'CodigoDigital'. Scan count 1, logical reads 13, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_MovimientoInventario_Producto_Fecha : CON índice ════
+movimiento_id fecha                                 
+------------- --------------------------------------
+          225            2026-11-27 21:14:24.6887707
+          224            2026-11-27 21:12:54.7608275
+          221            2026-11-27 21:12:43.5249733
+          218            2026-11-27 21:12:43.4964856
+          203            2026-11-27 15:36:36.0836081
+          204            2026-11-27 15:36:36.0836081
+          201            2026-11-27 15:36:36.0754751
+          202            2026-11-27 15:36:36.0754751
+          199            2026-11-27 15:36:35.9575375
+          200            2026-11-27 15:36:35.9575375
+          196            2026-11-27 15:36:35.7662606
+           55            2026-11-18 21:40:00.0000000
+           56            2026-10-07 20:30:00.0000000
+           54            2026-06-02 14:10:00.0000000
+           53            2026-03-12 09:00:00.0000000
+          179            2026-02-28 16:10:00.0000000
+           52            2026-02-27 20:15:00.0000000
+           51            2026-01-08 10:20:00.0000000
+            1            2026-01-05 08:01:00.0000000
+Table 'MovimientoInventario'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_MovimientoInventario_Producto_Fecha : SIN índice (INDEX(0)) ════
+movimiento_id fecha                                 
+------------- --------------------------------------
+          225            2026-11-27 21:14:24.6887707
+          224            2026-11-27 21:12:54.7608275
+          221            2026-11-27 21:12:43.5249733
+          218            2026-11-27 21:12:43.4964856
+          204            2026-11-27 15:36:36.0836081
+          203            2026-11-27 15:36:36.0836081
+          202            2026-11-27 15:36:36.0754751
+          201            2026-11-27 15:36:36.0754751
+          200            2026-11-27 15:36:35.9575375
+          199            2026-11-27 15:36:35.9575375
+          196            2026-11-27 15:36:35.7662606
+           55            2026-11-18 21:40:00.0000000
+           56            2026-10-07 20:30:00.0000000
+           54            2026-06-02 14:10:00.0000000
+           53            2026-03-12 09:00:00.0000000
+          179            2026-02-28 16:10:00.0000000
+           52            2026-02-27 20:15:00.0000000
+           51            2026-01-08 10:20:00.0000000
+            1            2026-01-05 08:01:00.0000000
+Table 'MovimientoInventario'. Scan count 1, logical reads 7, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_Resena_Producto : CON índice ════
+resena_id   calificacion
+----------- ------------
+          1            5
+          2            3
+Table 'Resena'. Scan count 1, logical reads 2, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+════ IX_Resena_Producto : SIN índice (INDEX(0)) ════
+resena_id   calificacion
+----------- ------------
+          1            5
+          2            3
+Table 'Resena'. Scan count 1, logical reads 3, physical reads 0, page server reads 0, read-ahead reads 0, page server read-ahead reads 0, lob logical reads 0, lob physical reads 0, lob page server reads 0, lob read-ahead reads 0, lob page server read-ahead reads 0.
+=== FIN EVIDENCIA DE ÍNDICES ===

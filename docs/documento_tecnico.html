@@ -2012,18 +2012,28 @@ disponible y otra forzando el acceso a la tabla base con <code>WITH (INDEX(0))</
 <code>SET STATISTICS IO ON</code>, SQL Server publica en la pestaña «Mensajes» las
 <em>lecturas lógicas</em> por objeto; esa diferencia es la evidencia numérica del beneficio.</p>
 
-<!-- IO-EVIDENCIA: celdas a rellenar con la corrida real -->
+<!-- IO-EVIDENCIA: medición real del 27/11/2026 contra VortexDB (scripts/evidencia_indices.sql); salida completa en docs/evidencia_indices_out.txt -->
 <table class="tbl io">
 <colgroup><col style="width:22%"><col style="width:42%"><col style="width:18%"><col style="width:18%"></colgroup>
 <thead><tr><th>Índice</th><th>Consulta representativa</th><th>Lecturas lógicas <strong>CON</strong> índice</th><th>Lecturas lógicas <strong>SIN</strong> índice <code>WITH (INDEX(0))</code></th></tr></thead><tbody>
-<tr><td>IX_Producto_Filtros</td><td>Filtros de catálogo (activo + categoría + marca + tipo + rango de precio)</td><td>—</td><td>—</td></tr>
-<tr><td>IX_Pedido_Fecha_Estado</td><td>Pedidos de un estado en un rango de fechas</td><td>—</td><td>—</td></tr>
-<tr><td>IX_DetallePedido_Producto</td><td>Líneas vendidas de un producto con importes históricos</td><td>—</td><td>—</td></tr>
-<tr><td>IX_CodigoDigital_Disponible</td><td>Claves disponibles de un producto (<code>TOP</code> 20)</td><td>—</td><td>—</td></tr>
-<tr><td>IX_MovimientoInventario_Producto_Fecha</td><td>Kardex del producto, <code>ORDER BY fecha DESC</code></td><td>—</td><td>—</td></tr>
-<tr><td>IX_Resena_Producto</td><td>Reseñas y calificaciones de un producto</td><td>—</td><td>—</td></tr>
+<tr><td>IX_Producto_Filtros</td><td>Filtros de catálogo (activo + categoría + marca + tipo + rango de precio)</td><td><strong>2</strong></td><td>6</td></tr>
+<tr><td>IX_Pedido_Fecha_Estado</td><td>Pedidos de un estado en un rango de fechas</td><td><strong>2</strong></td><td>2</td></tr>
+<tr><td>IX_DetallePedido_Producto</td><td>Líneas vendidas de un producto con importes históricos</td><td><strong>2</strong></td><td>4</td></tr>
+<tr><td>IX_CodigoDigital_Disponible</td><td>Claves disponibles de un producto (<code>TOP</code> 20)</td><td><strong>2</strong></td><td>13</td></tr>
+<tr><td>IX_MovimientoInventario_Producto_Fecha</td><td>Kardex del producto, <code>ORDER BY fecha DESC</code></td><td><strong>2</strong></td><td>7</td></tr>
+<tr><td>IX_Resena_Producto</td><td>Reseñas y calificaciones de un producto</td><td><strong>2</strong></td><td>3</td></tr>
 </tbody></table>
-<p class="tfoot">Completar con <code>scripts/evidencia_indices.sql</code> (salida de SET STATISTICS IO contra VortexDB; el script ejecuta cada consulta con y sin índice).</p>
+<p class="tfoot">Medición real del <strong>27/11/2026</strong> contra <code>VortexDB</code> con <code>scripts/evidencia_indices.sql</code> (<code>SET STATISTICS IO ON</code> por consulta; salida completa, con los resultsets incluidos, en <code>docs/evidencia_indices_out.txt</code>).</p>
+
+<p class="note">Lectura honesta de los números: en cinco de los seis índices el acceso con índice se mantiene
+en <strong>2 lecturas lógicas</strong> (seek sobre pocas hojas) mientras el acceso a la tabla base multiplica
+el costo —el caso más claro es el índice filtrado <code>IX_CodigoDigital_Disponible</code>, que baja el
+kardex de claves de 13 a 2 lecturas (−85&nbsp;%) porque sólo indexa las filas <code>estado = 'Disponible'</code>
+y no las 717 de la historia—. En <code>IX_Pedido_Fecha_Estado</code> ambos caminos cuestan 2 con el volumen
+semilla (los 36 pedidos caben en 2 páginas): la tabla es tan pequeña que el scan completo es igual de barato.
+El índice no miente: es el que mantiene la lectura plana (seek cubriente, sin <code>Key Lookup</code> gracias
+al <code>INCLUDE (cliente_id, total)</code>) cuando la tabla crece, y el que el optimizador elige en cuanto
+hay filtrado real por estado y fecha.</p>
 
 <p class="note">El script <code>scripts/evidencia_indices.sql</code> es de sólo lectura y puede
 repetirse sin alterar la demo. Para el índice filtrado
