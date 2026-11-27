@@ -238,11 +238,11 @@ DECLARE @pedidos_ganadores INT =
     (SELECT COUNT(DISTINCT dp.pedido_id)
      FROM dbo.DetallePedido dp
      JOIN dbo.Pedido p ON p.pedido_id = dp.pedido_id
-     WHERE dp.producto_id = @prod AND p.estado_actual <> N'Cancelado');
+     WHERE dp.producto_id = @prod AND p.estado_actual <> N'Cancelado' AND p.fecha_pedido >= DATEADD(SECOND, -60, SYSUTCDATETIME()));
 DECLARE @salidas_totales INT =
     (SELECT ISNULL(SUM(mi.cantidad * mi.signo * -1), 0)
      FROM dbo.MovimientoInventario mi
-     WHERE mi.producto_id = @prod AND mi.tipo = N'Salida');
+     WHERE mi.producto_id = @prod AND mi.tipo = N'Salida' AND mi.fecha >= DATEADD(SECOND, -60, SYSUTCDATETIME()));
 
 IF @existencia < 0
 BEGIN

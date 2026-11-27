@@ -2130,7 +2130,7 @@ BEGIN
     DECLARE @codigo_seguim    NVARCHAR(60);
     DECLARE @referencia_pago  NVARCHAR(80);
     DECLARE @estado_anterior  NVARCHAR(20) = N'Pendiente';
-    DECLARE @espera           TIME(0);
+    DECLARE @espera CHAR(8);
     DECLARE @guard            INT = 0;
     DECLARE @ultimo_pid       INT = 0;
 
@@ -2303,7 +2303,7 @@ BEGIN
         /* 4) Espera controlada (demostración de concurrencia) -------------- */
         IF ISNULL(@delay_segundos, 0) > 0
         BEGIN
-            SET @espera = DATEADD(SECOND, @delay_segundos, CAST('00:00:00' AS TIME(0)));
+            SET @espera = CONVERT(CHAR(8), DATEADD(SECOND, @delay_segundos, CAST('00:00:00' AS TIME(0))), 108);
             WAITFOR DELAY @espera;
         END;
 
