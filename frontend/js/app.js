@@ -2,17 +2,21 @@
  * VÓRTEX · `frontend/js/app.js` (W4) — orquestador de la interfaz.
  *
  * Responsabilidades (docs/CONTRACT.md §3 "js/app.js" + WORKER_SPEC §5):
- *  · Router por hash: #inicio · #pasillo · #catalogo · #ofertas · #ficha/<id> · #admin
- *  · body[data-mode] = hero | gallery | list | page
+ *  · Router por hash: #inicio · #pasillo · #catalogo · #ofertas · #ficha/<id> · #acceso · #cuenta · #admin
+ *  · body[data-mode] = hero | gallery | list | page | auth | account | admin
  *  · Hero ASCII (initAsciiVortex) con vista previa de producto real y salto por categoría
  *  · Galería 3D (initGallery) en carga diferida, tolerante a fallos de WebGL
  *  · Vista lista con filtros reales (debounce 200 ms) y tarjetas con portada procedural
  *  · Ficha de producto: chips de variante, stepper topeado a stock, acordeones, relacionados
  *  · Flyer WAAPI 300 ms desde la portada 3D hasta #page-cover
  *  · Drawer de carrito: líneas, promo, zona de envío, totales y checkout con toast
+ *  · Sesión Fase 2: detectBackend/fetchMe (defensivos), syncAuthUI, vistas auth/cuenta/admin
  *
  * Los módulos de W2/W3 se importan de forma DINÁMICA: si uno falla, la app sigue
  * funcionando (lista, ficha y carrito) en lugar de caerse completa.
+ * Igual con las vistas Fase 2 (account_views.js / admin_views.js, de fe-adapter-views):
+ * se importan dinámicamente y con import defensivo de data_adapter.js, porque ese
+ * módulo se actualiza en paralelo contra docs/BACKEND_CONTRACT.md §3.2.
  * Todo acceso al DOM es defensivo: si falta un elemento del contrato se avisa por
  * consola y se continúa, nunca se lanza una excepción por un nodo ausente.
  */
@@ -35,6 +39,29 @@ import {
   setShippingZone,
   confirmCheckout,
 } from './data_adapter.js';
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Helpers defensivos Fase 2 (data_adapter se actualiza en paralelo)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * Namespace de data_adapter.js resuelto dinámicamente (mismo módulo cacheado del
+ * import estático). NO usamos import estático para los helpers nuevos
+ * (detectBackend / fetchMe / getCurrentUser / isApiMode / authLogout) porque, si
+ * fe-adapter-views aún no los publica, un named-import ausente rompería TODO
+ * app.js en carga. Así, si no existe, simplemente no está disponible.
+ * @type {Promise<object>|null}
+ */
+let adapterExtrasPromise = null;
+function adapterExtras() {
+  if (!adapterExtrasPromise) {
+    adapterExtrasPromise = import('./data_adapter.js').catch((error) => {
+      console.warn(`${TAG} import defensivo de data_adapter.js falló; modo mock completo.`, error);
+      return {};
+    });
+  }
+  return adapterExtrasPromise;
+}
 
 /* ══════════════════════════════════════════════════════════════════════════
    Utilidades defensivas
@@ -71,6 +98,31 @@ function setText(el, value) {
 function setMsg(el, texto, kind = 'ok') {
   if (!el) return;
   el.textContent = texto || '';
+  el.classList.toggle('is-error', kind === 'error');
+  el.classList.toggle('is-ok', kind === 'ok');
+  el.dataset.state = kind;
+}
+
+/**
+ * Igual que setMsg pero permite insertar enlaces de navegación rápida
+ * (p. ej. "ir a #acceso" o "Mis Pedidos") sin usar innerHTML con datos variables.
+ * @param {Element|null} el
+ * @param {string} texto
+ * @param {string} kind 'ok' | 'error'
+ * @param {Array<{href:string, text:string}>} enlaces
+ */
+function setMsgConEnlaces(el, texto, kind, enlaces = []) {
+  if (!el) return;
+  el.innerHTML = '';
+  el.appendChild(document.createTextNode(texto));
+  for (const enlace of enlaces) {
+    if (!enlace || !enlace.href || !enlace.text) continue;
+    el.appendChild(document.createTextNode(' '));
+    const a = document.createElement('a');
+    a.href = enlace.href;
+    a.textContent = enlace.text;
+    el.appendChild(a);
+  }
   el.classList.toggle('is-error', kind === 'error');
   el.classList.toggle('is-ok', kind === 'ok');
   el.dataset.state = kind;
@@ -154,6 +206,11 @@ const state = {
   pageToken: 0,
   /** @type {boolean} */
   booted: false,
+  /* ── Fase 2: sesión y modo backend ── */
+  /** @type {object|null} usuario autenticado ({ usuario_id, cliente_id, correo, rol, ... }) */
+  user: null,
+  /** @type {boolean} true si detectBackend() confirmó backend API (/api/health) */
+  apiMode: false,
 };
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -168,7 +225,7 @@ function parseHash() {
   return { name, param: partes.join('/') };
 }
 
-/** Define `body[data-mode]` (hero | gallery | list | page). */
+/** Define `body[data-mode]` (hero | gallery | list | page | auth | account | admin). */
 function setMode(mode) {
   if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
 }
@@ -231,10 +288,42 @@ async function renderRoute() {
         break;
 
       case 'admin':
-        console.info(`${TAG} #admin: ruta de administración (requiere rol administrador en el backend).`);
-        showToast('Panel admin: requiere rol administrador (backend).');
         markNav('admin');
-        setMode('hero');
+        if (state.user && state.user.rol === 'ADMIN') {
+          setMode('admin');
+          state.prevRoute = 'admin';
+          if (state.gallery) state.gallery.setActive(false);
+          await mountAdminRoute();
+        } else if (!state.apiMode) {
+          /* modo mock sin backend: aviso informativo sin expulsar al usuario */
+          console.info(`${TAG} #admin: en modo mock requiere login demo de administrador en #acceso.`);
+          showToast('Panel admin: iniciá sesión como administrador en #acceso (modo mock o backend).');
+          setMode('hero');
+        } else {
+          showToast('Acceso restringido: iniciá sesión como administrador en #acceso');
+          navigate('#acceso');
+        }
+        break;
+
+      case 'acceso':
+        markNav('acceso');
+        setMode('auth');
+        state.prevRoute = 'acceso';
+        if (state.gallery) state.gallery.setActive(false);
+        await mountAuthRoute();
+        break;
+
+      case 'cuenta':
+        markNav('cuenta');
+        if (state.apiMode && !state.user) {
+          showToast('Iniciá sesión para ver tu cuenta y tu biblioteca digital.');
+          navigate('#acceso');
+          break;
+        }
+        setMode('account');
+        state.prevRoute = 'cuenta';
+        if (state.gallery) state.gallery.setActive(false);
+        await mountAccountRoute();
         break;
 
       case 'inicio':
@@ -331,6 +420,201 @@ async function refreshCart({ render = true } = {}) {
   }
   if (render) renderCart();
   return state.cart;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   SESIÓN FASE 2 · syncAuthUI, mount de vistas auth/cuenta/admin
+   (account_views.js / admin_views.js de fe-adapter-views, import dinámico)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/** @returns {boolean} true si hay sesión con rol administrador. */
+function isAdmin() {
+  return Boolean(state.user && state.user.rol === 'ADMIN');
+}
+
+/** Iniciales para el pill del header ("Valeria Rodríguez" → "VR"). */
+function inicialesDe(user) {
+  const fuente = String((user && (user.nombre_completo || user.correo)) || '').trim();
+  if (!fuente) return 'US';
+  const partes = fuente.split(/[\s@.]+/).filter(Boolean);
+  const dos = partes.slice(0, 2).map((p) => p.charAt(0).toUpperCase());
+  return (dos.join('') || 'US').slice(0, 3);
+}
+
+/**
+ * Sincroniza el header con la sesión: enlace Admin (solo ADMIN), pill de
+ * usuario/rol junto al botón de cuenta y tooltip del propio botón.
+ */
+function syncAuthUI() {
+  const user = state.user;
+
+  const adminLink = document.querySelector('a.nav-admin[data-route="admin"]');
+  if (adminLink) adminLink.hidden = !isAdmin();
+
+  const pill = byId('nav-user-pill');
+  if (pill) {
+    if (user) {
+      const rol = user.rol === 'ADMIN' ? 'ADM' : user.rol === 'CLIENTE' ? 'CLI' : String(user.rol || '').slice(0, 3).toUpperCase();
+      pill.textContent = `${inicialesDe(user)}·${rol}`;
+      pill.hidden = false;
+    } else {
+      pill.textContent = '';
+      pill.hidden = true;
+    }
+  }
+
+  const btn = byId('btn-account');
+  if (btn) {
+    if (user) {
+      const quien = user.nombre_completo || user.correo || 'usuario';
+      btn.title = `Cuenta: ${quien} · rol ${user.rol || 'CLIENTE'}`;
+      btn.setAttribute('aria-label', `Cuenta de ${quien} (rol ${user.rol || 'CLIENTE'})`);
+    } else {
+      btn.title = 'Cuenta / Biblioteca — iniciá sesión';
+      btn.setAttribute('aria-label', 'Cuenta / Biblioteca (iniciar sesión)');
+    }
+  }
+}
+
+/**
+ * Detecta el backend una sola vez (data_adapter cachea la promesa) y restaura la
+ * sesión con fetchMe si hay cookie/token vigente. Todo defensivo: si los helpers
+ * nuevos aún no existen (fe-adapter-views trabajando en paralelo), seguimos en mock.
+ */
+async function initAuthState() {
+  const da = await adapterExtras();
+  try {
+    if (typeof da.detectBackend === 'function') await da.detectBackend();
+  } catch (error) {
+    console.warn(`${TAG} detectBackend() falló; se asume modo mock.`, error);
+  }
+  state.apiMode = typeof da.isApiMode === 'function' ? Boolean(da.isApiMode()) : false;
+
+  try {
+    if (typeof da.getCurrentUser === 'function') state.user = da.getCurrentUser() || null;
+  } catch (error) {
+    console.warn(`${TAG} getCurrentUser() falló.`, error);
+  }
+  if (!state.user && typeof da.fetchMe === 'function') {
+    try {
+      state.user = (await da.fetchMe()) || null;
+    } catch (error) {
+      state.user = null;
+      console.info(`${TAG} fetchMe() sin sesión vigente (o backend ausente).`, error);
+    }
+  }
+  syncAuthUI();
+}
+
+/** Fallback editorial si un módulo de vistas Fase 2 no está disponible. */
+function mountFallback(host, mensaje) {
+  if (!host) return;
+  host.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'vx-card vx-alert is-error';
+  box.setAttribute('role', 'alert');
+  box.textContent = mensaje;
+  host.appendChild(box);
+}
+
+/** #acceso: monta mountAuthView(container, { onAuthSuccess, showToast }). */
+async function mountAuthRoute() {
+  const host = byId('auth-mount');
+  if (!host) return;
+  try {
+    const mod = await import('./account_views.js');
+    if (!mod || typeof mod.mountAuthView !== 'function') throw new Error('mountAuthView no exportado');
+    await mod.mountAuthView(host, { onAuthSuccess, showToast });
+  } catch (error) {
+    console.error(`${TAG} account_views.js (mountAuthView) no disponible.`, error);
+    mountFallback(host, 'El módulo de acceso (account_views.js) todavía no está disponible. La tienda funciona con normalidad.');
+  }
+}
+
+/** #cuenta: monta mountAccountView(container, { onLogout, onNavigate, showToast }). */
+async function mountAccountRoute() {
+  const host = byId('account-mount');
+  if (!host) return;
+  try {
+    const mod = await import('./account_views.js');
+    if (!mod || typeof mod.mountAccountView !== 'function') throw new Error('mountAccountView no exportado');
+    await mod.mountAccountView(host, {
+      onLogout,
+      onNavigate: (hash) => navigate(hash),
+      showToast,
+    });
+  } catch (error) {
+    console.error(`${TAG} account_views.js (mountAccountView) no disponible.`, error);
+    mountFallback(host, 'El módulo de Mi Cuenta (account_views.js) todavía no está disponible.');
+  }
+}
+
+/** #admin (solo ADMIN): monta mountAdminView(container, { onNavigate, showToast }). */
+async function mountAdminRoute() {
+  const host = byId('admin-mount');
+  if (!host) return;
+  try {
+    const mod = await import('./admin_views.js');
+    if (!mod || typeof mod.mountAdminView !== 'function') throw new Error('mountAdminView no exportado');
+    await mod.mountAdminView(host, {
+      onNavigate: (hash) => navigate(hash),
+      showToast,
+    });
+  } catch (error) {
+    console.error(`${TAG} admin_views.js (mountAdminView) no disponible.`, error);
+    mountFallback(host, 'El módulo del Panel Administrativo (admin_views.js) todavía no está disponible.');
+  }
+}
+
+/**
+ * Callback que ejecuta account_views.js tras login/registro exitoso.
+ * Sincroniza el header, refresca el carrito (ahora con sesión) y navega:
+ * si estaba comprando vuelve a esa ruta; si no, #admin para ADMIN o #cuenta.
+ * @param {object|null} user
+ */
+async function onAuthSuccess(user) {
+  state.user = user || null;
+  const da = await adapterExtras();
+  if (!state.user && typeof da.getCurrentUser === 'function') {
+    try {
+      state.user = da.getCurrentUser() || null;
+    } catch (error) {
+      console.warn(`${TAG} getCurrentUser() falló tras el login.`, error);
+    }
+  }
+  syncAuthUI();
+  try {
+    await refreshCart();
+  } catch (error) {
+    console.warn(`${TAG} refreshCart() tras login falló.`, error);
+  }
+
+  const previa = state.prevRoute;
+  const estabaComprando = previa === 'pasillo' || previa === 'catalogo' || previa === 'ofertas';
+  if (estabaComprando) {
+    navigate(`#${previa}`);
+    showToast(`Sesión iniciada: ${state.user ? state.user.correo || state.user.nombre_completo || '' : ''}`.trim());
+    return;
+  }
+  if (isAdmin()) navigate('#admin');
+  else navigate('#cuenta');
+  showToast(`Sesión iniciada: ${state.user ? state.user.correo || state.user.nombre_completo || '' : ''}`.trim());
+}
+
+/**
+ * Callback que ejecuta account_views.js tras el logout (ya llamó a authLogout()).
+ * Sincroniza el header, refresca el carrito (vuelve al modo anónimo) y navega a #inicio.
+ */
+async function onLogout() {
+  state.user = null;
+  syncAuthUI();
+  try {
+    await refreshCart();
+  } catch (error) {
+    console.warn(`${TAG} refreshCart() tras logout falló.`, error);
+  }
+  navigate('#inicio');
+  showToast('Sesión cerrada. Tu carrito quedó guardado en el servidor.');
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1389,9 +1673,9 @@ function bindStaticHandlers() {
     }
   });
 
-  /* ── Cuenta / favoritos: requieren backend ── */
+  /* ── Cuenta: con sesión → #cuenta; sin sesión → #acceso ── */
   const cuenta = byId('btn-account');
-  if (cuenta) cuenta.addEventListener('click', () => showToast('Biblioteca: requiere sesión de cliente (backend).'));
+  if (cuenta) cuenta.addEventListener('click', () => navigate(state.user ? '#cuenta' : '#acceso'));
   const favs = byId('btn-favs');
   if (favs) favs.addEventListener('click', () => showToast('Favoritos: requiere sesión de cliente (backend).'));
 
@@ -1616,17 +1900,34 @@ async function onCheckout() {
       metodoPago: 'SINPE_MOVIL',
       zonaEnvio: cart.zona || 'DIGITAL',
     });
-    setMsg(
-      msg,
-      `Pedido ${resultado.pedidoId} confirmado · ${resultado.estado} · total ${formatCRC(resultado.total)}. Los códigos quedan reservados y se revelan al pasar a Enviado.`,
-      'ok',
-    );
+    const texto = `Pedido ${resultado.pedidoId} confirmado · ${resultado.estado} · total ${formatCRC(resultado.total)}. Los códigos quedan reservados y se revelan al pasar a Enviado.`;
+    if (state.apiMode) {
+      /* backend real: acceso rápido a Mis Pedidos / comprobante imprimible en #cuenta */
+      setMsgConEnlaces(msg, texto, 'ok', [
+        { href: '#cuenta', text: 'Ver Mis Pedidos e Imprimir PDF →' },
+      ]);
+    } else {
+      setMsg(msg, texto, 'ok');
+    }
     showToast(`Pedido ${resultado.pedidoId} confirmado · ${formatCRC(resultado.total)}`);
     await refreshCart();
     renderCart();
   } catch (error) {
-    setMsg(msg, error.message || 'No pudimos confirmar el pedido.', 'error');
-    showToast('No pudimos confirmar el pedido.');
+    const mensaje = String((error && error.message) || '');
+    const requiereSesion =
+      (error && Number(error.status) === 401) || /sesi[oó]n|autentic|inici. s|401|login/i.test(mensaje);
+    if (requiereSesion) {
+      setMsgConEnlaces(
+        msg,
+        'Para confirmar el pedido necesitás una sesión activa como cliente.',
+        'error',
+        [{ href: '#acceso', text: 'Iniciar sesión en #acceso →' }],
+      );
+      showToast('Tu carrito se confirma con sesión: iniciá sesión en #acceso.');
+    } else {
+      setMsg(msg, mensaje || 'No pudimos confirmar el pedido.', 'error');
+      showToast('No pudimos confirmar el pedido.');
+    }
   } finally {
     if (btn) btn.disabled = !(state.cart && state.cart.lineas.length);
   }
@@ -1654,12 +1955,17 @@ async function boot() {
     console.error(`${TAG} covers.js no cargó; las portadas quedarán vacías.`, error);
   }
 
+  /* Fase 2: detectar backend (/api/health, cacheado en data_adapter) y restaurar
+     la sesión (fetchMe con cookie/token). Sincroniza el header (Admin/pill). */
+  await initAuthState();
+
   await ensureCatalog();
   await fillFilterOptions();
   await initAscii();
   bindStaticHandlers();
   await fillShippingZones();
   await refreshCart();
+  syncAuthUI();
 
   /* estado inicial de toggles/tarjetas */
   const ruta = parseHash().name;

@@ -1,1 +1,30 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# VÓRTEX — artefactos que NUNCA deben versionarse
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Revisiones locales de agentes / notas temporales de revisión
 .review/
+
+# Secretos: la plantilla versionada es backend/.env.example, nunca backend/.env
+backend/.env
+.env
+.env.local
+
+# Build de Rust (cargo): binarios y artefactos de compilación
+backend/target/
+target/
+
+# Logs
+*.log
+logs/
+
+# Basura de sistemas operativos y editores
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Dependencias y cachés de herramientas
+node_modules/
+__pycache__/
+*.pyc

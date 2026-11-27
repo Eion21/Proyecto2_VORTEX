@@ -2,7 +2,9 @@
    VÓRTEX — sql/03_procedimientos.sql  (Worker S3: Procs & Triggers)
    Motor destino : Microsoft SQL Server 2022 · Base de datos: VortexDB
    Contrato      : docs/SQL_CONTRACT.md §4 (ES LEY) — nombres de tablas,
-                   columnas, CHECK y firmas EXACTAS de los 29 procedimientos.
+                   columnas, CHECK y firmas EXACTAS de los 29 procedimientos
+                   (+6 de soporte del apartado "Soporte de Autenticación,
+                   Administración y Direcciones" → 35 en total, BLOQUE 7B).
    ----------------------------------------------------------------------------
    REGLAS DE ORO DE ESTE SCRIPT
    1. 100 % parametrizado: CERO SQL dinámico (no se usa EXEC(), EXEC(@sql),
@@ -68,7 +70,7 @@
    admiten posicionales después del primer opcional omitido. Los GRANT y los
    wrappers de este script ya lo hacen así.
 
-   INVENTARIO DE PROCEDIMIENTOS (29 — contrato §4)
+   INVENTARIO DE PROCEDIMIENTOS (35 — contrato §4)
      Catálogos/CRUD : sp_marca_crud, sp_categoria_crud, sp_crear_producto,
                       sp_actualizar_producto, sp_desactivar_producto,
                       sp_registrar_cliente, sp_cliente_actualizar,
@@ -84,6 +86,12 @@
                       sp_registrar_movimiento_inventario, sp_crear_resena
      Consultas      : sp_listar_pedidos_cliente, sp_obtener_detalle_pedido,
                       sp_biblioteca_digital_cliente
+     Soporte (7B)   : sp_usuario_obtener_por_correo, sp_cliente_listar,
+                      sp_admin_listar_productos,
+                      sp_listar_movimientos_inventario, sp_auditoria_listar,
+                      sp_direccion_gestionar
+                     (los 29 primeros son los de §4; los 6 de 7B se anexan al
+                      final, antes del BLOQUE 8 de permisos)
    Codificación: UTF-8 (SSMS o sqlcmd -f 65001). Ejecutar después de
    01_esquema.sql y 02_datos.sql, antes de 04_vistas.sql.
 ============================================================================ */
@@ -3364,6 +3372,428 @@ END;
 GO
 
 /* ============================================================================
+   BLOQUE 7B · SOPORTE DE AUTENTICACIÓN, ADMINISTRACIÓN Y DIRECCIONES
+   ----------------------------------------------------------------------------
+   Seis procedimientos de soporte que consume el backend y que el contrato
+   (docs/SQL_CONTRACT.md §4, apartado "Soporte de Autenticación, Administración
+   y Direcciones") anexa al final de este script SIN alterar los 29 anteriores:
+     1) sp_usuario_obtener_por_correo    — login y GET /api/auth/me
+     2) sp_cliente_listar                — GET /api/admin/clients
+     3) sp_admin_listar_productos        — GET /api/admin/products
+     4) sp_listar_movimientos_inventario — GET /api/admin/inventory/movements
+     5) sp_auditoria_listar              — GET /api/admin/audit
+     6) sp_direccion_gestionar           — PUT/DELETE /api/auth/addresses/:id
+   Total del script: 29 (BLOQUES 1–7) + 6 (BLOQUE 7B) = 35 procedimientos.
+
+   Mismas reglas de oro del encabezado: 100 % parametrizado (CERO SQL
+   dinámico), filtros opcionales con la forma "(@param IS NULL OR columna =
+   @param)", ninguna sentencia UPDATE con alias a la izquierda del SET y
+   ninguna expresión dentro de EXEC. Los SPs de sólo lectura no abren
+   transacción; sp_direccion_gestionar sí la abre porque desmarcar la
+   dirección principal y actualizar la fila deben ser atómicos.
+============================================================================ */
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_usuario_obtener_por_correo
+--   @correo NVARCHAR(150) = NULL, @usuario_id INT = NULL
+--   Credenciales para el login: devuelve el hash almacenado (nunca la
+--   contraseña en claro) y el perfil asociado. Se debe informar al menos uno
+--   de los dos parámetros (THROW 50009 si ambos llegan NULL).
+--   cliente_id / nombre_completo / telefono quedan NULL para un ADMIN sin fila
+--   en dbo.Cliente. Si el usuario no existe se devuelve un resultset VACÍO
+--   (el backend traduce eso a 401, por eso este SP no lanza error).
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_usuario_obtener_por_correo
+    @correo     NVARCHAR(150) = NULL,
+    @usuario_id INT           = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @correo_norm NVARCHAR(150) = NULLIF(LTRIM(RTRIM(ISNULL(@correo, N''))), N'');
+
+    IF @correo_norm IS NULL AND @usuario_id IS NULL
+        THROW 50009, N'Debe informar @correo o @usuario_id en sp_usuario_obtener_por_correo.', 1;
+
+    IF @usuario_id IS NOT NULL AND @usuario_id <= 0
+        THROW 50009, N'@usuario_id debe ser un entero > 0 cuando se informa.', 1;
+
+    SELECT u.usuario_id,
+           u.correo,
+           u.password_hash,
+           u.rol_id,
+           r.nombre        AS rol,
+           u.activo,
+           u.fecha_creacion,
+           c.cliente_id,
+           c.nombre_completo,
+           c.telefono
+    FROM dbo.Usuario AS u
+    INNER JOIN dbo.Rol AS r ON r.rol_id = u.rol_id
+    LEFT JOIN dbo.Cliente AS c ON c.usuario_id = u.usuario_id
+    WHERE (@correo_norm IS NULL OR u.correo = @correo_norm)
+      AND (@usuario_id IS NULL OR u.usuario_id = @usuario_id);
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_cliente_listar
+--   @q NVARCHAR(120) = NULL, @activo BIT = NULL
+--   Listado administrativo de clientes con su agregado comercial. Los pedidos
+--   CANCELADOS no cuentan ni en total_pedidos ni en total_gastado (regla de
+--   negocio: un pedido cancelado reintegra inventario y no es venta).
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_cliente_listar
+    @q      NVARCHAR(120) = NULL,
+    @activo BIT           = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @q_norm  NVARCHAR(120) = NULLIF(LTRIM(RTRIM(ISNULL(@q, N''))), N'');
+    DECLARE @patron  NVARCHAR(126) = NULL;
+
+    IF @q_norm IS NOT NULL
+        SET @patron = N'%' + @q_norm + N'%';
+
+    SELECT c.cliente_id,
+           c.usuario_id,
+           u.correo,
+           c.nombre_completo,
+           c.telefono,
+           c.activo,
+           c.fecha_registro,
+           ISNULL(agg.total_pedidos, 0)               AS total_pedidos,
+           ISNULL(agg.total_gastado, CAST(0 AS DECIMAL(12,2))) AS total_gastado
+    FROM dbo.Cliente AS c
+    INNER JOIN dbo.Usuario AS u ON u.usuario_id = c.usuario_id
+    LEFT JOIN
+    (
+        SELECT p.cliente_id,
+               CAST(COUNT(p.pedido_id) AS INT)                AS total_pedidos,
+               CAST(ISNULL(SUM(p.total), 0) AS DECIMAL(12,2)) AS total_gastado
+        FROM dbo.Pedido AS p
+        WHERE p.estado_actual <> N'Cancelado'
+        GROUP BY p.cliente_id
+    ) AS agg ON agg.cliente_id = c.cliente_id
+    WHERE (@q_norm IS NULL
+           OR c.nombre_completo LIKE @patron
+           OR u.correo LIKE @patron
+           OR (c.telefono IS NOT NULL AND c.telefono LIKE @patron))
+      AND (@activo IS NULL OR c.activo = @activo)
+    ORDER BY c.nombre_completo ASC, c.cliente_id ASC;
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_admin_listar_productos
+--   @q NVARCHAR(120) = NULL, @activo BIT = NULL,
+--   @categoria_id INT = NULL, @marca_id INT = NULL
+--   Catálogo COMPLETO para el panel: incluye productos inactivos (a diferencia
+--   de sp_buscar_productos, que sirve a la tienda y filtra activo = 1).
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_admin_listar_productos
+    @q            NVARCHAR(120) = NULL,
+    @activo       BIT           = NULL,
+    @categoria_id INT           = NULL,
+    @marca_id     INT           = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @q_norm  NVARCHAR(120) = NULLIF(LTRIM(RTRIM(ISNULL(@q, N''))), N'');
+    DECLARE @patron  NVARCHAR(126) = NULL;
+
+    IF @categoria_id IS NOT NULL AND @categoria_id <= 0
+        THROW 50009, N'@categoria_id debe ser un entero > 0 cuando se informa.', 1;
+    IF @marca_id IS NOT NULL AND @marca_id <= 0
+        THROW 50009, N'@marca_id debe ser un entero > 0 cuando se informa.', 1;
+
+    IF @q_norm IS NOT NULL
+        SET @patron = N'%' + @q_norm + N'%';
+
+    SELECT p.producto_id,
+           p.sku,
+           p.nombre,
+           p.descripcion,
+           p.requisitos,
+           p.marca_id,
+           m.nombre    AS marca,
+           p.categoria_id,
+           c.nombre    AS categoria,
+           p.tipo_producto_id,
+           tp.nombre   AS tipo_producto,
+           tp.es_simulado,
+           tp.requiere_codigo,
+           p.plataforma_id,
+           pla.nombre  AS plataforma,
+           p.region_id,
+           reg.codigo  AS region,
+           p.precio_actual,
+           p.precio_anterior,
+           p.costo_actual,
+           p.destacado,
+           p.activo,
+           ISNULL(inv.existencia, 0)   AS existencia,
+           ISNULL(inv.stock_minimo, 0) AS stock_minimo,
+           p.fecha_creacion
+    FROM dbo.Producto AS p
+    INNER JOIN dbo.Marca            AS m   ON m.marca_id          = p.marca_id
+    INNER JOIN dbo.Categoria        AS c   ON c.categoria_id      = p.categoria_id
+    INNER JOIN dbo.TipoProducto     AS tp  ON tp.tipo_producto_id = p.tipo_producto_id
+    INNER JOIN dbo.Plataforma       AS pla ON pla.plataforma_id   = p.plataforma_id
+    INNER JOIN dbo.RegionActivacion AS reg ON reg.region_id       = p.region_id
+    LEFT JOIN dbo.Inventario        AS inv ON inv.producto_id     = p.producto_id
+    WHERE (@q_norm IS NULL
+           OR p.nombre LIKE @patron
+           OR p.sku LIKE @patron
+           OR m.nombre LIKE @patron
+           OR c.nombre LIKE @patron
+           OR tp.nombre LIKE @patron)
+      AND (@activo IS NULL OR p.activo = @activo)
+      AND (@categoria_id IS NULL OR p.categoria_id = @categoria_id)
+      AND (@marca_id IS NULL OR p.marca_id = @marca_id)
+    ORDER BY p.producto_id ASC;
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_listar_movimientos_inventario
+--   @producto_id INT = NULL, @tipo NVARCHAR(20) = NULL, @top INT = 100
+--   Kardex para el panel de inventario: TOP (@top) movimientos más recientes,
+--   con SKU/nombre del producto y el correo del usuario que los registró.
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_listar_movimientos_inventario
+    @producto_id INT           = NULL,
+    @tipo        NVARCHAR(20)  = NULL,
+    @top         INT           = 100
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @tipo_norm NVARCHAR(20) = NULLIF(LTRIM(RTRIM(ISNULL(@tipo, N''))), N'');
+
+    IF @producto_id IS NOT NULL AND @producto_id <= 0
+        THROW 50009, N'@producto_id debe ser un entero > 0 cuando se informa.', 1;
+    IF @top IS NULL OR @top <= 0
+        THROW 50009, N'@top debe ser un entero > 0 (por defecto 100).', 1;
+    IF @tipo_norm IS NOT NULL
+       AND @tipo_norm NOT IN (N'Entrada', N'Salida', N'Ajuste', N'Devolucion')
+        THROW 50031, N'Tipo de movimiento no válido. Use Entrada, Salida, Ajuste o Devolucion.', 1;
+
+    SELECT TOP (@top)
+           mi.movimiento_id,
+           mi.producto_id,
+           p.sku,
+           p.nombre    AS producto_nombre,
+           mi.tipo,
+           mi.signo,
+           mi.cantidad,
+           mi.usuario_id,
+           u.correo    AS usuario_correo,
+           mi.pedido_id,
+           mi.motivo,
+           mi.fecha
+    FROM dbo.MovimientoInventario AS mi
+    INNER JOIN dbo.Producto AS p ON p.producto_id = mi.producto_id
+    INNER JOIN dbo.Usuario  AS u ON u.usuario_id  = mi.usuario_id
+    WHERE (@producto_id IS NULL OR mi.producto_id = @producto_id)
+      AND (@tipo_norm IS NULL OR mi.tipo = @tipo_norm)
+    ORDER BY mi.fecha DESC, mi.movimiento_id DESC;
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_auditoria_listar
+--   @tipo NVARCHAR(20) = N'ambas', @top INT = 100
+--   Auditoría generada por los triggers de sql/05_triggers.sql:
+--     1) @tipo IN (N'precios', N'ambas') → resultset de auditoría de precios.
+--     2) @tipo IN (N'estados', N'ambas') → resultset de auditoría de estados.
+--   Con N'ambas' se devuelven DOS resultsets en ese orden.
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_auditoria_listar
+    @tipo NVARCHAR(20) = N'ambas',
+    @top  INT          = 100
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @tipo_norm NVARCHAR(20) = NULLIF(LTRIM(RTRIM(ISNULL(@tipo, N''))), N'');
+
+    IF @tipo_norm IS NULL OR @tipo_norm NOT IN (N'precios', N'estados', N'ambas')
+        THROW 50009, N'@tipo inválido. Use N''precios'', N''estados'' o N''ambas''.', 1;
+    IF @top IS NULL OR @top <= 0
+        THROW 50009, N'@top debe ser un entero > 0 (por defecto 100).', 1;
+
+    /* RESULTSET 1: cambios de precio (trg_auditoria_precio_producto) */
+    IF @tipo_norm IN (N'precios', N'ambas')
+    BEGIN
+        SELECT TOP (@top)
+               ap.auditoria_precio_id,
+               ap.producto_id,
+               p.sku,
+               p.nombre    AS producto_nombre,
+               ap.precio_anterior,
+               ap.precio_nuevo,
+               ap.usuario_id,
+               u.correo    AS usuario_correo,
+               ap.fecha_cambio
+        FROM dbo.AuditoriaPrecioProducto AS ap
+        INNER JOIN dbo.Producto AS p ON p.producto_id = ap.producto_id
+        INNER JOIN dbo.Usuario  AS u ON u.usuario_id  = ap.usuario_id
+        ORDER BY ap.fecha_cambio DESC, ap.auditoria_precio_id DESC;
+    END;
+
+    /* RESULTSET 2: cambios de estado (trg_auditoria_estado_pedido) */
+    IF @tipo_norm IN (N'estados', N'ambas')
+    BEGIN
+        SELECT TOP (@top)
+               ae.auditoria_estado_id,
+               ae.pedido_id,
+               cl.nombre_completo AS cliente_nombre,
+               ae.estado_anterior,
+               ae.estado_nuevo,
+               ae.usuario_id,
+               u.correo           AS usuario_correo,
+               ae.fecha_cambio
+        FROM dbo.AuditoriaEstadoPedido AS ae
+        INNER JOIN dbo.Pedido  AS pd ON pd.pedido_id  = ae.pedido_id
+        INNER JOIN dbo.Cliente AS cl ON cl.cliente_id = pd.cliente_id
+        INNER JOIN dbo.Usuario AS u  ON u.usuario_id  = ae.usuario_id
+        ORDER BY ae.fecha_cambio DESC, ae.auditoria_estado_id DESC;
+    END;
+END;
+GO
+
+-- ----------------------------------------------------------------------------
+-- dbo.sp_direccion_gestionar
+--   @accion NVARCHAR(15), @direccion_id INT, @cliente_id INT,
+--   @etiqueta NVARCHAR(60) = NULL, @provincia NVARCHAR(60) = NULL,
+--   @canton NVARCHAR(80) = NULL, @detalle NVARCHAR(255) = NULL,
+--   @zona_envio_id INT = NULL, @es_principal BIT = NULL
+--   Acciones N'ACTUALIZAR' y N'DESACTIVAR' sobre una dirección del PROPIO
+--   cliente (se valida la propiedad, THROW 50005 si es de otro cliente).
+--     * ACTUALIZAR: sólo modifica los campos informados; con @es_principal = 1
+--       desmarca las demás direcciones del cliente DENTRO de la transacción
+--       (sólo puede haber una principal activa por cliente).
+--     * DESACTIVAR: baja lógica (activo = 0, es_principal = 0); es idempotente.
+--   Devuelve la dirección resultante con los datos de su zona de envío.
+-- ----------------------------------------------------------------------------
+CREATE OR ALTER PROCEDURE dbo.sp_direccion_gestionar
+    @accion        NVARCHAR(15),
+    @direccion_id  INT,
+    @cliente_id    INT,
+    @etiqueta      NVARCHAR(60)  = NULL,
+    @provincia     NVARCHAR(60)  = NULL,
+    @canton        NVARCHAR(80)  = NULL,
+    @detalle       NVARCHAR(255) = NULL,
+    @zona_envio_id INT           = NULL,
+    @es_principal  BIT           = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @accion_norm    NVARCHAR(15)  = UPPER(LTRIM(RTRIM(ISNULL(@accion, N''))));
+    DECLARE @etiqueta_norm  NVARCHAR(60)  = NULLIF(LTRIM(RTRIM(ISNULL(@etiqueta, N''))), N'');
+    DECLARE @provincia_norm NVARCHAR(60)  = NULLIF(LTRIM(RTRIM(ISNULL(@provincia, N''))), N'');
+    DECLARE @canton_norm    NVARCHAR(80)  = NULLIF(LTRIM(RTRIM(ISNULL(@canton, N''))), N'');
+    DECLARE @detalle_norm   NVARCHAR(255) = NULLIF(LTRIM(RTRIM(ISNULL(@detalle, N''))), N'');
+    DECLARE @activo_actual  BIT;
+
+    IF @accion_norm NOT IN (N'ACTUALIZAR', N'DESACTIVAR')
+        THROW 50050, N'Acción no válida para sp_direccion_gestionar. Use ACTUALIZAR o DESACTIVAR.', 1;
+    IF @direccion_id IS NULL OR @direccion_id <= 0
+        THROW 50009, N'@direccion_id es obligatorio (entero > 0).', 1;
+    IF @cliente_id IS NULL OR @cliente_id <= 0
+        THROW 50009, N'@cliente_id es obligatorio (entero > 0).', 1;
+
+    SELECT @activo_actual = d.activo
+    FROM dbo.Direccion AS d
+    WHERE d.direccion_id = @direccion_id
+      AND d.cliente_id = @cliente_id;
+
+    IF @activo_actual IS NULL
+        THROW 50005, N'La dirección no existe, está inactiva o pertenece a otro cliente.', 1;
+
+    IF @accion_norm = N'ACTUALIZAR'
+    BEGIN
+        IF @etiqueta_norm IS NULL
+           AND @provincia_norm IS NULL
+           AND @canton_norm IS NULL
+           AND @detalle_norm IS NULL
+           AND @zona_envio_id IS NULL
+           AND @es_principal IS NULL
+            THROW 50009, N'No hay nada que actualizar: informe al menos un campo de la dirección.', 1;
+
+        IF @activo_actual = 0
+            THROW 50005, N'La dirección está inactiva: no se puede actualizar una dirección dada de baja.', 1;
+
+        IF @zona_envio_id IS NOT NULL AND @zona_envio_id <= 0
+            THROW 50009, N'@zona_envio_id debe ser un entero > 0 cuando se informa.', 1;
+        IF @zona_envio_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM dbo.ZonaEnvio WHERE zona_id = @zona_envio_id AND activo = 1)
+            THROW 50006, N'La zona de envío indicada no existe o está inactiva.', 1;
+
+        BEGIN TRY
+            BEGIN TRAN;
+
+            IF @es_principal = 1
+            BEGIN
+                UPDATE dbo.Direccion
+                SET es_principal = 0
+                WHERE cliente_id = @cliente_id
+                  AND direccion_id <> @direccion_id
+                  AND es_principal = 1;
+            END;
+
+            UPDATE dbo.Direccion
+            SET etiqueta      = COALESCE(@etiqueta_norm, etiqueta),
+                provincia     = COALESCE(@provincia_norm, provincia),
+                canton        = COALESCE(@canton_norm, canton),
+                detalle       = COALESCE(@detalle_norm, detalle),
+                zona_envio_id = COALESCE(@zona_envio_id, zona_envio_id),
+                es_principal  = COALESCE(@es_principal, es_principal)
+            WHERE direccion_id = @direccion_id
+              AND cliente_id = @cliente_id;
+
+            COMMIT TRAN;
+        END TRY
+        BEGIN CATCH
+            IF @@TRANCOUNT > 0 ROLLBACK TRAN;
+            THROW;
+        END CATCH
+    END
+    ELSE
+    BEGIN
+        /* DESACTIVAR: baja lógica idempotente (nunca borra la fila). */
+        UPDATE dbo.Direccion
+        SET activo       = 0,
+            es_principal = 0
+        WHERE direccion_id = @direccion_id
+          AND cliente_id = @cliente_id;
+    END;
+
+    SELECT d.direccion_id,
+           d.cliente_id,
+           d.etiqueta,
+           d.provincia,
+           d.canton,
+           d.detalle,
+           d.zona_envio_id,
+           z.codigo   AS zona_codigo,
+           z.nombre   AS zona_nombre,
+           z.tarifa   AS tarifa_envio,
+           d.es_principal,
+           d.activo
+    FROM dbo.Direccion AS d
+    INNER JOIN dbo.ZonaEnvio AS z ON z.zona_id = d.zona_envio_id
+    WHERE d.direccion_id = @direccion_id
+      AND d.cliente_id = @cliente_id;
+END;
+GO
+
+/* ============================================================================
    BLOQUE 8 · PERMISOS DE MÍNIMO PRIVILEGIO (contrato §1.5)
    ----------------------------------------------------------------------------
    La aplicación accede EXCLUSIVAMENTE por procedimientos almacenados: se
@@ -3400,7 +3830,14 @@ GRANT EXECUTE ON dbo.sp_crear_resena                    TO rl_vortex_app;
 GRANT EXECUTE ON dbo.sp_listar_pedidos_cliente          TO rl_vortex_app;
 GRANT EXECUTE ON dbo.sp_obtener_detalle_pedido          TO rl_vortex_app;
 GRANT EXECUTE ON dbo.sp_biblioteca_digital_cliente      TO rl_vortex_app;
+-- BLOQUE 7B · soporte de autenticación, administración y direcciones (6)
+GRANT EXECUTE ON dbo.sp_usuario_obtener_por_correo      TO rl_vortex_app;
+GRANT EXECUTE ON dbo.sp_cliente_listar                  TO rl_vortex_app;
+GRANT EXECUTE ON dbo.sp_admin_listar_productos          TO rl_vortex_app;
+GRANT EXECUTE ON dbo.sp_listar_movimientos_inventario   TO rl_vortex_app;
+GRANT EXECUTE ON dbo.sp_auditoria_listar                TO rl_vortex_app;
+GRANT EXECUTE ON dbo.sp_direccion_gestionar             TO rl_vortex_app;
 GO
 
-PRINT N'03_procedimientos.sql: 29 procedimientos creados y EXECUTE otorgado a rl_vortex_app.';
+PRINT N'03_procedimientos.sql: 35 procedimientos creados y EXECUTE otorgado a rl_vortex_app.';
 GO

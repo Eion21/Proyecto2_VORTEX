@@ -1946,3 +1946,591 @@ li.cart-line small,
 @media (min-width: 2000px) {
   #list, .page-inner, #page-related-grid { max-width: calc(1280 * var(--w)); }
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   FASE 2 — Modos auth / account / admin (fe-shell-routing)
+   Shell editorial risograph para Acceso, Mi Cuenta y Panel Admin.
+   Estética estricta: papel crema + cobalto, --signal solo para
+   alertas/peligro; sin modo oscuro y sin moneda extranjera (₡ CRC).
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Visibilidad por body[data-mode] (igual que #list) ────────── */
+/* main > section { display: none; } ya oculta #auth/#account/#admin
+   por defecto; acá se muestran solo en su modo y se garantiza que
+   hero/gallery/list/page queden ocultos en esos tres modos. */
+body[data-mode="auth"] #auth,
+body[data-mode="account"] #account,
+body[data-mode="admin"] #admin { display: block; }
+
+body[data-mode="auth"] #hero-ascii,
+body[data-mode="account"] #hero-ascii,
+body[data-mode="admin"] #hero-ascii,
+body[data-mode="auth"] #gallery,
+body[data-mode="account"] #gallery,
+body[data-mode="admin"] #gallery,
+body[data-mode="auth"] #list,
+body[data-mode="account"] #list,
+body[data-mode="admin"] #list,
+body[data-mode="auth"] #page,
+body[data-mode="account"] #page,
+body[data-mode="admin"] #page { display: none; }
+
+/* ── Contenedor de shell: centrado, ancho editorial 1280px ────── */
+.vx-shell {
+  max-width: 1280px;
+  margin: 0 auto;
+  /* padding-top deja lugar al header fijo de 58u (+ aire editorial) */
+  padding: calc(58 * var(--u) + 30px) calc(28 * var(--u)) calc(64 * var(--u));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100vh;
+}
+
+/* ── Encabezados de sección ───────────────────────────────────── */
+.vx-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding-bottom: 12px;
+  border-bottom: 1.5px solid var(--cobalt-15);
+}
+
+.vx-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.08;
+  color: var(--cobalt);
+  font-size: max(24px, calc(36 * var(--u)));
+}
+
+.vx-kicker {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: max(11px, calc(12 * var(--u)));
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--cobalt-60);
+}
+
+.vx-sub {
+  font-family: var(--font-body);
+  font-size: max(13px, calc(15 * var(--u)));
+  color: var(--cobalt-60);
+  max-width: 72ch;
+}
+
+/* ── Pestañas (Resumen · Productos · Reportes R1–R10…) ────────── */
+.vx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1.5px solid var(--cobalt-15);
+}
+
+button.vx-tab {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: max(11px, calc(13 * var(--u)));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cobalt);
+  background: var(--page);
+  border: 1.5px solid var(--cobalt-35);
+  border-radius: 999px;
+  padding: 7px 16px;
+  min-height: 36px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+button.vx-tab:hover { border-color: var(--cobalt); }
+
+button.vx-tab.is-on {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: var(--white);
+}
+
+button.vx-tab.is-on:hover { background: var(--cobalt-deep); border-color: var(--cobalt-deep); }
+
+/* ── Tarjetas y grillas ───────────────────────────────────────── */
+.vx-card {
+  background: var(--page);
+  border: 1px solid var(--cobalt-35);
+  border-radius: 4px;
+  box-shadow: 5px 5px 0 var(--cobalt-15); /* sombra risograph sutil */
+  padding: 20px;
+  min-width: 0;
+}
+
+.vx-card h3,
+.vx-card-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: max(14px, calc(17 * var(--u)));
+  color: var(--cobalt);
+  margin-bottom: 10px;
+}
+
+.vx-card p { font-size: max(13px, calc(14 * var(--u))); }
+
+.vx-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.vx-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* ── KPIs (Resumen & Alertas) ─────────────────────────────────── */
+.vx-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.vx-kpi {
+  background: var(--page);
+  border: 1px solid var(--cobalt-35);
+  border-radius: 4px;
+  box-shadow: 4px 4px 0 var(--cobalt-15);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.vx-kpi-label {
+  font-family: var(--font-mono);
+  font-size: max(10px, 11px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cobalt-60);
+}
+
+.vx-kpi-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: max(20px, calc(26 * var(--u)));
+  line-height: 1.05;
+  color: var(--cobalt);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.vx-kpi-note {
+  font-family: var(--font-mono);
+  font-size: max(10px, 11px);
+  color: var(--cobalt-60);
+}
+
+/* KPI en alerta: contorno y valor en --signal */
+.vx-kpi.is-alert {
+  border-color: var(--signal);
+  box-shadow: 4px 4px 0 rgba(200, 62, 43, 0.25);
+}
+
+.vx-kpi.is-alert .vx-kpi-value,
+.vx-kpi.is-alert .vx-kpi-label { color: var(--signal); }
+
+/* ── Formularios ──────────────────────────────────────────────── */
+.vx-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vx-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.vx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.vx-label,
+.vx-field > label {
+  font-family: var(--font-mono);
+  font-size: max(10px, 11px);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cobalt-60);
+}
+
+.vx-input,
+.vx-select,
+.vx-textarea {
+  width: 100%;
+  min-height: 36px;
+  background: var(--white);
+  border: 1.5px solid var(--cobalt-35);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: var(--font-body);
+  font-size: max(13px, 14px);
+  color: var(--ink);
+}
+
+.vx-select { font-family: var(--font-mono); font-size: max(12px, 13px); }
+
+.vx-textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.vx-input:focus,
+.vx-select:focus,
+.vx-textarea:focus {
+  outline: none;
+  border-color: var(--cobalt);
+}
+
+.vx-input::placeholder,
+.vx-textarea::placeholder { color: var(--cobalt-60); }
+
+/* ── Botones ──────────────────────────────────────────────────── */
+.vx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 8px 18px;
+  border: 1.5px solid var(--cobalt);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--cobalt);
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: max(11px, calc(13 * var(--u)));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.vx-btn:hover { background: var(--cobalt-15); }
+
+.vx-btn:disabled,
+.vx-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vx-btn-primary {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: var(--white);
+}
+
+.vx-btn-primary:hover { background: var(--cobalt-deep); border-color: var(--cobalt-deep); }
+
+.vx-btn-outline {
+  background: transparent;
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.vx-btn-outline:hover { background: var(--cobalt); color: var(--white); }
+
+/* Peligro: --signal (eliminar, cancelar, desactivar) */
+.vx-btn-danger {
+  background: var(--signal);
+  border-color: var(--signal);
+  color: var(--white);
+}
+
+.vx-btn-danger:hover {
+  background: var(--cobalt-deep);
+  border-color: var(--cobalt-deep);
+}
+
+.vx-btn-sm {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: max(10px, 11px);
+  letter-spacing: 0.05em;
+}
+
+/* ── Tablas ───────────────────────────────────────────────────── */
+.vx-table-wrap {
+  overflow-x: auto; /* sin overflow horizontal de la página: scrollea la tabla */
+  border: 1px solid var(--cobalt-35);
+  border-radius: 4px;
+  background: var(--page);
+}
+
+table.vx-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 560px; /* fuerza scroll del wrap, nunca de la página */
+  font-size: max(12px, calc(13 * var(--w)));
+}
+
+.vx-table thead th {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: max(10px, 11px);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cobalt);
+  text-align: left;
+  white-space: nowrap;
+  padding: 9px 10px;
+  background: var(--band); /* banda #E8DAC0 + trama de semitonos */
+  background-image: var(--halftone);
+  background-size: 6px 6px;
+  border-bottom: 1.5px solid var(--cobalt-35);
+}
+
+.vx-table tbody td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--cobalt-15);
+  vertical-align: top;
+}
+
+.vx-table tbody tr:last-child td { border-bottom: none; }
+
+.vx-table tbody tr:hover { background: rgba(0, 56, 168, 0.05); }
+
+/* Números alineados a la derecha (montos, unidades, IDs) */
+.vx-table td.is-num,
+.vx-table th.is-num,
+.vx-table td.vx-num,
+.vx-table th.vx-num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vx-table td.vx-actions { white-space: nowrap; text-align: right; }
+
+/* ── Alertas ──────────────────────────────────────────────────── */
+.vx-alert {
+  border: 1.5px solid var(--cobalt-35);
+  background: var(--page);
+  border-radius: 4px;
+  padding: 10px 14px;
+  font-family: var(--font-body);
+  font-size: max(13px, 14px);
+  color: var(--cobalt);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.vx-alert a { color: inherit; font-weight: 500; }
+
+.vx-alert.is-error {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+.vx-alert.is-ok {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+/* ── Caja de demo (#acceso: logins rápidos Admin / Cliente) ───── */
+.vx-demo-box {
+  background: var(--page);
+  border: 1px solid var(--cobalt-35);
+  border-radius: 4px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vx-demo-box .vx-kicker { color: var(--cobalt-60); }
+
+.vx-demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ── Caja monoespaciada para claves reveladas (Biblioteca Digital) ── */
+.vx-code-box {
+  font-family: var(--font-mono);
+  font-size: max(12px, 13px);
+  letter-spacing: 0.04em;
+  color: var(--cobalt);
+  background: var(--white);
+  border: 1.5px dashed var(--cobalt);
+  border-radius: 4px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.vx-code-box.is-protected {
+  color: var(--cobalt-60);
+  border-color: var(--cobalt-35);
+}
+
+/* ── Gráficos SVG puros (R4 barras · R9 variación) ────────────── */
+.vx-chart-card {
+  background: var(--page);
+  border: 1px solid var(--cobalt-35);
+  border-radius: 4px;
+  box-shadow: 5px 5px 0 var(--cobalt-15);
+  padding: 16px;
+  min-width: 0;
+}
+
+.vx-chart-card h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: max(14px, calc(16 * var(--u)));
+  color: var(--cobalt);
+  margin-bottom: 10px;
+}
+
+.vx-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+}
+
+.vx-chart-svg text { font-family: var(--font-mono); }
+
+/* ── Modal / panel inline (reseñas, detalle de pedido) ────────── */
+.vx-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(0, 38, 122, 0.45); /* --cobalt-deep al 45% */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+/* el atributo hidden debe ganarle al display:flex anterior */
+.vx-modal-backdrop[hidden] { display: none; }
+
+.vx-inline-panel {
+  background: var(--page);
+  border: 1.5px solid var(--cobalt-35);
+  border-radius: 6px;
+  box-shadow: 8px 8px 0 rgba(0, 56, 168, 0.25);
+  max-width: 720px;
+  width: 100%;
+  max-height: 86vh;
+  overflow: auto;
+  padding: 20px;
+  min-width: 0;
+}
+
+.vx-inline-panel h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: max(16px, calc(20 * var(--u)));
+  color: var(--cobalt);
+  margin-bottom: 12px;
+}
+
+/* ── Pill de usuario/rol junto al botón de cuenta ─────────────── */
+/* El botón circular 38u pasa a píldora SOLO cuando hay sesión:
+   sin pill (hidden) mantiene el ancho original del contrato. */
+#btn-account {
+  width: auto;
+  min-width: calc(38 * var(--u));
+  gap: 5px;
+  padding: 0 calc(9 * var(--u));
+  border-radius: 999px;
+}
+
+.nav-user-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: max(9px, 10px);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  background: var(--cobalt);
+  color: var(--white);
+  border-radius: 999px;
+  padding: 3px 6px;
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FASE 2 — Compacto (390px–819px): cero overflow horizontal
+   ═══════════════════════════════════════════════════════════════ */
+@media (max-width: 819px),
+       (orientation: portrait) and (max-width: 1100px),
+       (orientation: landscape) and (max-height: 500px) {
+
+  .vx-shell { padding: 76px 16px 48px; }
+
+  .vx-title { font-size: clamp(22px, 7vw, 32px); }
+
+  .vx-head { flex-direction: column; align-items: flex-start; }
+
+  .vx-tabs { gap: 6px; }
+  button.vx-tab { padding: 7px 12px; min-height: 36px; font-size: 11px; }
+
+  .vx-grid-2,
+  .vx-grid-3 { grid-template-columns: minmax(0, 1fr); }
+
+  .vx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .vx-card { padding: 14px; }
+
+  .vx-field { flex: 1 1 100%; }
+
+  .vx-demo-actions { flex-direction: column; align-items: stretch; }
+  .vx-demo-actions .vx-btn { width: 100%; }
+
+  .vx-inline-panel { padding: 14px; max-height: 90vh; }
+  .vx-modal-backdrop { padding: 12px; }
+
+  /* Píldora de usuario compacta: el header ya no muestra enlaces (<760px) */
+  #btn-account { width: auto; min-width: 34px; padding: 0 7px; gap: 4px; }
+  .nav-user-pill { font-size: 9px; padding: 2px 5px; max-width: 64px; }
+}
+
+@media (max-width: 460px) {
+  .nav-user-pill { max-width: 56px; }
+  .vx-kpis { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Pantallas grandes: el shell no crece más allá de 1280px ──── */
+@media (min-width: 2000px) {
+  .vx-shell { max-width: calc(1280 * var(--w)); }
+}

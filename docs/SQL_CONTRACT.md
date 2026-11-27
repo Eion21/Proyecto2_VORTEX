@@ -394,6 +394,24 @@ Todos parametrizados, sin SQL dinámico concatenado, con validación de entradas
   - Valida 1–5, verifica que el cliente tenga un pedido `Enviado` o `Entregado` con ese producto (`THROW 50040` si no), verifica no duplicada (`THROW 50041` + `UNIQUE`).
 - `dbo.sp_listar_pedidos_cliente` (`@cliente_id INT`) y `dbo.sp_obtener_detalle_pedido` (`@pedido_id INT`) y `dbo.sp_biblioteca_digital_cliente` (`@cliente_id INT`).
 
+### Soporte de Autenticación, Administración y Direcciones (anexados al final de `03_procedimientos.sql`)
+- `dbo.sp_usuario_obtener_por_correo` (`@correo NVARCHAR(150) = NULL`, `@usuario_id INT = NULL`):
+  - Valida que al menos uno de `@correo` o `@usuario_id` venga informado (`THROW 50009` si ambos son `NULL`).
+  - Devuelve `usuario_id`, `correo`, `password_hash`, `rol_id`, `rol` (`ADMIN` | `CLIENTE`), `activo`, `fecha_creacion`, `cliente_id` (`NULL` para `ADMIN` sin fila en `Cliente`), `nombre_completo`, `telefono`.
+- `dbo.sp_cliente_listar` (`@q NVARCHAR(120) = NULL`, `@activo BIT = NULL`):
+  - Devuelve `cliente_id`, `usuario_id`, `correo`, `nombre_completo`, `telefono`, `activo`, `fecha_registro`, `total_pedidos` (excluyendo `Cancelado`), `total_gastado` (excluyendo `Cancelado`). Filtra por `@q` (nombre/correo/teléfono) y `@activo`.
+- `dbo.sp_admin_listar_productos` (`@q NVARCHAR(120) = NULL`, `@activo BIT = NULL`, `@categoria_id INT = NULL`, `@marca_id INT = NULL`):
+  - Devuelve todos los productos (activos e inactivos) con `producto_id`, `sku`, `nombre`, `descripcion`, `requisitos`, `marca_id`, `marca`, `categoria_id`, `categoria`, `tipo_producto_id`, `tipo_producto`, `es_simulado`, `requiere_codigo`, `plataforma_id`, `plataforma`, `region_id`, `region`, `precio_actual`, `precio_anterior`, `costo_actual`, `destacado`, `activo`, `existencia`, `stock_minimo`, `fecha_creacion`.
+- `dbo.sp_listar_movimientos_inventario` (`@producto_id INT = NULL`, `@tipo NVARCHAR(20) = NULL`, `@top INT = 100`):
+  - Devuelve `TOP (@top)` filas de `MovimientoInventario` unidas con `Producto` y `Usuario`, ordenadas por `fecha DESC, movimiento_id DESC`: `movimiento_id`, `producto_id`, `sku`, `producto_nombre`, `tipo`, `signo`, `cantidad`, `usuario_id`, `usuario_correo`, `pedido_id`, `motivo`, `fecha`.
+- `dbo.sp_auditoria_listar` (`@tipo NVARCHAR(20) = N'ambas'`, `@top INT = 100`):
+  - `@tipo IN (N'precios', N'estados', N'ambas')` (`THROW 50009` si es inválido).
+  - Si `@tipo IN (N'precios', N'ambas')`: resultset de `AuditoriaPrecioProducto` (`auditoria_precio_id`, `producto_id`, `sku`, `producto_nombre`, `precio_anterior`, `precio_nuevo`, `usuario_id`, `usuario_correo`, `fecha_cambio`) ordenado por `fecha_cambio DESC, auditoria_precio_id DESC`.
+  - Si `@tipo IN (N'estados', N'ambas')`: resultset de `AuditoriaEstadoPedido` (`auditoria_estado_id`, `pedido_id`, `cliente_nombre`, `estado_anterior`, `estado_nuevo`, `usuario_id`, `usuario_correo`, `fecha_cambio`) ordenado por `fecha_cambio DESC, auditoria_estado_id DESC`.
+- `dbo.sp_direccion_gestionar` (`@accion NVARCHAR(15)`, `@direccion_id INT`, `@cliente_id INT`, `@etiqueta NVARCHAR(60) = NULL`, `@provincia NVARCHAR(60) = NULL`, `@canton NVARCHAR(80) = NULL`, `@detalle NVARCHAR(255) = NULL`, `@zona_envio_id INT = NULL`, `@es_principal BIT = NULL`):
+  - Acciones `N'ACTUALIZAR'` y `N'DESACTIVAR'`. Valida propiedad (`direccion_id` pertenece a `@cliente_id`, `THROW 50005` si no). En `ACTUALIZAR`, valida zona activa y si `@es_principal = 1` limpia las demás direcciones del cliente dentro de transacción. En `DESACTIVAR`, marca `activo = 0, es_principal = 0`. Devuelve la dirección actualizada.
+- Todos estos 6 SPs reciben `GRANT EXECUTE ON dbo.sp_... TO rl_vortex_app;` al final de `03_procedimientos.sql`.
+
 ---
 
 ## 5. Triggers Multi-Fila (`sql/05_triggers.sql`)

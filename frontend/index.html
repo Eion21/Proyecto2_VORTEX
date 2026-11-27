@@ -37,6 +37,7 @@
       <a data-route="pasillo" href="#pasillo">Pasillo 3D</a>
       <a data-route="catalogo" href="#catalogo">Catálogo</a>
       <a data-route="ofertas" href="#ofertas">Ofertas</a>
+      <a data-route="cuenta" href="#cuenta">Cuenta</a>
       <a data-route="admin" href="#admin" class="nav-admin" hidden>Admin</a>
     </nav>
     <form id="nav-search" role="search">
@@ -49,6 +50,7 @@
         <circle cx="12" cy="8" r="3.4"></circle>
         <path d="M5 20c0-3.6 3-6 7-6s7 2.4 7 6"></path>
       </svg>
+      <span id="nav-user-pill" class="nav-user-pill" hidden></span>
     </button>
     <button id="btn-favs" type="button" aria-label="Favoritos">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -288,6 +290,21 @@
         <h3>EXPLORAR LA COLECCIÓN</h3>
         <div id="page-related-grid"></div>
       </section>
+    </section>
+
+    <!-- ═══════════ ACCESO Y REGISTRO (Fase 2 · account_views.js) ═══════════ -->
+    <section id="auth" aria-label="Acceso y registro">
+      <div id="auth-mount" class="vx-shell"></div>
+    </section>
+
+    <!-- ═══════════ MI CUENTA Y BIBLIOTECA DIGITAL (Fase 2 · account_views.js) ═══════════ -->
+    <section id="account" aria-label="Mi cuenta y biblioteca digital">
+      <div id="account-mount" class="vx-shell"></div>
+    </section>
+
+    <!-- ═══════════ PANEL ADMINISTRATIVO (Fase 2 · admin_views.js) ═══════════ -->
+    <section id="admin" aria-label="Panel administrativo">
+      <div id="admin-mount" class="vx-shell"></div>
     </section>
 
   </main>
