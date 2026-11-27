@@ -1,0 +1,84 @@
+/* ═══════════════════════════════════════════════════════════════
+   VÓRTEX — tokens.css (W1 Shell/CSS)
+   Estética risograph editorial: cobalto sobre papel crema cálido.
+   §1.1 tokens de color · §1.2 semitonos · §1.3 tipografía · §2.1 escala
+   ═══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Paleta estricta crema / cobalto (spec §1.1) ── */
+  --paper: #F1E4CD;            /* fondo principal, paredes 3D, niebla WebGL */
+  --wall: #F1E4CD;
+  --page: #F7EFE0;             /* ficha, lista, superficies elevadas */
+  --floor: #E5D3B3;            /* piso 3D y bandas secundarias */
+  --cobalt: #0038A8;           /* hero, footer, tipografía, botones primarios */
+  --ink: #0038A8;
+  --cobalt-deep: #00267A;      /* hover cobalto / máximo contraste */
+  --cobalt-60: rgba(0, 56, 168, 0.62);  /* textos secundarios */
+  --cobalt-35: rgba(0, 56, 168, 0.35);  /* bordes chips, inputs, divisores */
+  --cobalt-15: rgba(0, 56, 168, 0.15);  /* líneas decorativas de circuito */
+  --chip-on: #0038A8;          /* chip seleccionado (texto #F7EFE0) */
+  --drawer: #EADCC3;           /* panel lateral del carrito */
+  --signal: #C83E2B;           /* stock crítico, errores, descuentos */
+  --white: #FFFFFF;            /* texto sobre bloques cobalto */
+  --band: #E8DAC0;             /* banda de relacionados (contrato §1) */
+
+  /* ── Trama de semitonos (spec §1.2) ── */
+  --halftone: radial-gradient(circle, rgba(0, 56, 168, 0.22) 1.1px, transparent 1.1px);
+
+  /* ── Tipografía (Google Fonts, display=swap en el <head>) ── */
+  --font-display: "Oswald", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --font-body: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* ── Escala (spec §2.1) ──
+     --u: galería y nav en escritorio (1440×900 de referencia)
+     --w: ficha, lista y drawer                                        */
+  --u: min(100vw / 1440, 100vh / 900);
+  --w: calc(100vw / 1440);
+
+  /* ── Easings y capas z del contrato ── */
+  --ease-drawer: cubic-bezier(.1, .85, .2, 1);   /* drawer 0.45s */
+  --ease-flyer: cubic-bezier(.25, .75, .25, 1);  /* flyer 300ms */
+
+  --z-gui: 20;
+  --z-pill: 21;
+  --z-page: 25;
+  --z-nav: 30;
+  --z-scrim: 39;
+  --z-drawer: 40;
+  --z-flyer: 50;
+  --z-toast: 60;
+  --z-grain: 999;
+}
+
+/* Trama utilitaria de semitonos: hover de tarjetas, separadores,
+   transiciones cobalto → papel. */
+.halftone-bg {
+  background-image: var(--halftone);
+  background-size: 6px 6px;
+}
+
+/* ── Breakpoint móvil/compacto EXACTO (spec §2.1):
+      --u y --w pasan a 1px; el layout adaptado vive en app.css ── */
+@media (max-width: 819px),
+       (orientation: portrait) and (max-width: 1100px),
+       (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --u: 1px;
+    --w: 1px;
+  }
+}
+
+/* ── Reduced motion (spec §2.1): sin animaciones CSS; vórtice ASCII
+      congelado por frame estático (lo maneja ascii_vortex.js);
+      transiciones de cámara y flyer en 0ms (las aplica app.js) ── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
