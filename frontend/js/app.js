@@ -31,6 +31,7 @@ import {
   fetchProductDetail,
   fetchFacets,
   fetchCart,
+  fetchAddresses,
   addToCart,
   updateCartLine,
   removeFromCart,
@@ -139,6 +140,15 @@ function first(list) {
   return Array.isArray(list) && list.length ? list[0] : null;
 }
 
+/** Normaliza texto para comparar: minúsculas y sin diacríticos. */
+function normalizarTexto(texto) {
+  return String(texto ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 /** Espera `document.fonts.ready` (las portadas usan Oswald/Newsreader/DM Mono). */
 async function fontsReady() {
   try {
@@ -178,6 +188,10 @@ const state = {
   cart: null,
   /** @type {object|null} facetas para los selects */
   facets: null,
+  /** @type {object[]} direcciones activas del cliente (checkout de envío físico) */
+  addresses: [],
+  /** @type {{id:string, nombre:string, tarifa:number, zona_id:number|null}[]} zonas reales de envío */
+  zones: [],
   /** @type {object|null} producto abierto en la ficha */
   product: null,
   /** @type {{plataforma:string, region:string, tipo:string, entrega:string}} selección de chips */
@@ -192,6 +206,8 @@ const state = {
   ascii: null,
   /** @type {object|null} intención de filtros al navegar al catálogo */
   intent: null,
+  /** @type {string|null} nombre del tipo pendiente de resolver a `tipo_producto_id` */
+  pendingTipo: null,
   /** @type {Function|null} callback a ejecutar al terminar de pintar la ruta */
   afterRoute: null,
   /** @type {{product:object, rect:object|null}|null} flyer pendiente desde la galería */
@@ -265,6 +281,7 @@ async function renderRoute() {
       case 'pasillo':
         markNav('pasillo');
         setMode('gallery');
+        markViewToggle('gallery'); // sincroniza el toggle GALERÍA 3D / LISTA al navegar por hash
         state.prevRoute = 'pasillo';
         await ensureGallery();
         state.gallery && state.gallery.setActive(true);
@@ -274,6 +291,7 @@ async function renderRoute() {
       case 'ofertas':
         markNav(name === 'ofertas' ? 'ofertas' : 'catalogo');
         setMode('list');
+        markViewToggle('list'); // sincroniza el toggle GALERÍA 3D / LISTA al navegar por hash
         state.prevRoute = name;
         if (state.gallery) state.gallery.setActive(false);
         applyIntent();
@@ -283,6 +301,7 @@ async function renderRoute() {
       case 'ficha':
         markNav('catalogo');
         setMode('page');
+        markViewToggle('gallery'); // la ficha sale de la galería 3D: el toggle vuelve a GALERÍA 3D
         if (state.gallery) state.gallery.setActive(false);
         await renderFicha(param);
         break;
@@ -349,7 +368,19 @@ async function renderRoute() {
   }
 }
 
-const FILTER_IDS = ['f-q', 'f-price-min', 'f-price-max', 'f-category', 'f-brand', 'f-platform', 'f-region'];
+const FILTER_IDS = [
+  'f-q',
+  'f-price-min',
+  'f-price-max',
+  'f-type',
+  'f-category',
+  'f-brand',
+  'f-platform',
+  'f-region',
+];
+
+/** IDs de los selects de filtro (Tipo y Categoría son campos DISTINTOS). */
+const FILTER_SELECT_IDS = ['f-type', 'f-category', 'f-brand', 'f-platform', 'f-region'];
 
 /** Vacía todos los filtros de la vista lista. */
 function resetFilters() {
@@ -359,9 +390,95 @@ function resetFilters() {
   }
 }
 
+/** Nombre del tipo a partir de su `tipo_producto_id` (facetas reales). */
+function nombreTipoDesdeId(tipoId) {
+  const tipos = Array.isArray(state.facets?.tipos) ? state.facets.tipos : [];
+  const fila = tipos.find((t) => String(typeof t === 'string' ? '' : t?.tipo_producto_id ?? t?.id) === String(tipoId));
+  return typeof fila === 'object' && fila ? String(fila.nombre ?? '') : '';
+}
+
+/** Alias legados del mock → nombre canónico de `dbo.TipoProducto`. */
+const ALIAS_TIPO_FILTRO = {
+  'game key': 'game keys',
+  'gift card': 'gift cards',
+  'skin (simulada)': 'skins',
+  skin: 'skins',
+  'cuenta demo (ficticia)': 'cuentas demo',
+  'cuenta demo': 'cuentas demo',
+  moneda: 'monedas',
+};
+
+/**
+ * Resuelve (SINCRÓNICO) el `tipo_producto_id` a partir del NOMBRE del tipo,
+ * usando las facetas ya cargadas en `state.facets.tipos`.
+ *
+ * @param {string|null} nombre
+ * @returns {string} ID como string ('' si no se resuelve)
+ */
+function resolverTipoIdSync(nombre) {
+  const buscado = normalizarTexto(nombre);
+  if (!buscado) return '';
+  const tipos = Array.isArray(state.facets?.tipos) ? state.facets.tipos : [];
+  const objetivo = ALIAS_TIPO_FILTRO[buscado] ?? buscado;
+  const fila = tipos.find((t) => normalizarTexto(typeof t === 'string' ? t : t?.nombre) === objetivo);
+  const id = typeof fila === 'object' && fila ? fila.tipo_producto_id ?? fila.id : null;
+  return id == null ? '' : String(id);
+}
+
+/**
+ * Resuelve el `tipo_producto_id` real (SQL Server) a partir del NOMBRE del tipo.
+ * Si las facetas todavía no están cargadas, las pide una vez.
+ *
+ * @param {string|null} nombre
+ * @returns {Promise<string>} ID como string ('' si no se resuelve)
+ */
+async function resolverTipoId(nombre) {
+  const directo = resolverTipoIdSync(nombre);
+  if (directo) return directo;
+  if (!Array.isArray(state.facets?.tipos) || !state.facets.tipos.length) {
+    try {
+      state.facets = await fetchFacets();
+    } catch (error) {
+      console.warn(`${TAG} fetchFacets() falló al resolver el tipo "${nombre}".`, error);
+    }
+  }
+  return resolverTipoIdSync(nombre);
+}
+
+/**
+ * Aplica el tipo pendiente en `#f-type` en cuanto las opciones existan.
+ * Se llama al final de `fillFilterOptions()` y desde `applyIntent()`.
+ */
+async function aplicarTipoPendiente() {
+  const select = byId('f-type');
+  const nombre = state.pendingTipo;
+  if (!select || nombre == null) return;
+  const id = await resolverTipoId(nombre);
+  if (!id) {
+    console.warn(`${TAG} No se pudo resolver el tipo "${nombre}" a un tipo_producto_id.`);
+    state.pendingTipo = null;
+    return;
+  }
+  // El select ya tiene las opciones: se selecciona el ID real.
+  select.value = id;
+  if (select.value !== id) {
+    /* las opciones aún no incluyen ese ID (facetas sin ese tipo): se agrega */
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = nombreTipoDesdeId(id) || String(nombre);
+    select.appendChild(opt);
+    select.value = id;
+  }
+  state.pendingTipo = null;
+}
+
 /**
  * Aplica la intención de filtros pendiente (búsqueda del nav, chips del hero,
  * enlaces de navegación). `reset: true` limpia el resto antes de aplicar.
+ *
+ * Fix 1: un atajo de TIPO (Game Keys / Gift Cards / Skins / Cuentas Demo…) se
+ * resuelve a `tipo_producto_id` y se selecciona en `#f-type`, NUNCA en
+ * `#f-category` (que es la categoría real de `dbo.Categoria`).
  */
 function applyIntent() {
   const intent = state.intent;
@@ -372,11 +489,29 @@ function applyIntent() {
     const input = byId('f-q');
     if (input) input.value = String(intent.q);
   }
-  if (intent.categoria != null) {
+  if (intent.categoria_id != null || intent.categoria != null) {
     const select = byId('f-category');
-    if (select) select.value = String(intent.categoria);
+    if (select) select.value = String(intent.categoria_id ?? intent.categoria);
+  }
+  if (intent.tipo_producto_id != null) {
+    const select = byId('f-type');
+    if (select) select.value = String(intent.tipo_producto_id);
+    state.pendingTipo = null;
+  } else if (intent.tipo != null || intent.tipo_producto != null) {
+    /* el valor del select es el `tipo_producto_id`: se resuelve desde el nombre */
+    const nombre = String(intent.tipo ?? intent.tipo_producto);
+    const id = resolverTipoIdSync(nombre);
+    const select = byId('f-type');
+    if (id && select) {
+      select.value = id;
+      state.pendingTipo = null;
+    } else {
+      state.pendingTipo = nombre;
+      aplicarTipoPendiente();
+    }
   }
 }
+
 
 /* ══════════════════════════════════════════════════════════════════════════
    Toast
@@ -583,11 +718,14 @@ async function onAuthSuccess(user) {
     }
   }
   syncAuthUI();
+  // Fix 2: la sesión cambió → hay que recargar las direcciones activas.
+  state.addresses = [];
   try {
     await refreshCart();
   } catch (error) {
     console.warn(`${TAG} refreshCart() tras login falló.`, error);
   }
+  syncCheckoutAddressUI({ force: true });
 
   const previa = state.prevRoute;
   const estabaComprando = previa === 'pasillo' || previa === 'catalogo' || previa === 'ofertas';
@@ -607,12 +745,15 @@ async function onAuthSuccess(user) {
  */
 async function onLogout() {
   state.user = null;
+  // Fix 2: sin sesión no hay direcciones de entrega física.
+  state.addresses = [];
   syncAuthUI();
   try {
     await refreshCart();
   } catch (error) {
     console.warn(`${TAG} refreshCart() tras logout falló.`, error);
   }
+  syncCheckoutAddressUI();
   navigate('#inicio');
   showToast('Sesión cerrada. Tu carrito quedó guardado en el servidor.');
 }
@@ -648,7 +789,10 @@ async function initAscii() {
       reducedMotion: prefersReducedMotion(),
       getPreview: previewForCategory,
       onJump: (key) => {
-        state.intent = null;
+        /* atajo de TIPO del Hero ASCII ([01] GAME KEYS, [02] GIFT CARDS,
+           [03] SKINS & DEMO…): se resuelve a `tipo_producto_id` y se marca para
+           que al entrar al catálogo quede seleccionado #f-type (NO #f-category). */
+        state.intent = { reset: true, tipo: key };
         navigate('#pasillo', () => {
           const galeria = state.gallery;
           if (galeria && typeof galeria.goToCategory === 'function' && !galeria.goToCategory(key)) {
@@ -730,57 +874,129 @@ function handleGalleryOpen(product, rect) {
    Vista LISTA · filtros + tarjetas
    ══════════════════════════════════════════════════════════════════════════ */
 
-/** Rellena los selects de filtros con facetas reales y las 6 categorías. */
+/**
+ * Rellena los selects de filtros con las facetas REALES de SQL Server.
+ *
+ * Fix 1: Tipo (`#f-type`) y Categoría (`#f-category`) son campos distintos —
+ * el valor de la opción es el ID real (`tipo_producto_id` / `categoria_id`).
+ */
 async function fillFilterOptions() {
+  const selectTipo = byId('f-type');
   const selectCat = byId('f-category');
   const selectMarca = byId('f-brand');
   const selectPlat = byId('f-platform');
   const selectReg = byId('f-region');
 
-  const llenar = (select, valores, etiqueta) => {
+  /**
+   * Llena un select conservando la selección previa.
+   * @param {HTMLSelectElement|null} select
+   * @param {Array<{value:string,label:string}>} opciones
+   * @param {string} etiquetaTodas texto de la opción "todas"
+   */
+  const llenar = (select, opciones, etiquetaTodas) => {
     if (!select) return;
     const actual = select.value;
     select.innerHTML = '';
     const todas = document.createElement('option');
     todas.value = '';
-    todas.textContent = 'Todas';
+    todas.textContent = etiquetaTodas;
     select.appendChild(todas);
-    for (const valor of valores) {
+    for (const opcion of opciones) {
       const opt = document.createElement('option');
-      opt.value = valor;
-      opt.textContent = etiqueta ? etiqueta(valor) : valor;
+      opt.value = opcion.value;
+      opt.textContent = opcion.label;
       select.appendChild(opt);
     }
-    if (actual && valores.includes(actual)) select.value = actual;
+    if (actual && opciones.some((o) => o.value === actual)) select.value = actual;
   };
 
-  llenar(selectCat, CATEGORIES);
+  /** Convierte facetas `[{ id, nombre }]` en `[{ value, label }]`. */
+  const opcionesDe = (lista, campoId) =>
+    (Array.isArray(lista) ? lista : [])
+      .map((item) => {
+        if (item == null) return null;
+        if (typeof item === 'string') return { value: item, label: item };
+        const label = String(item.nombre ?? item.codigo ?? '').trim();
+        const id = item[campoId] ?? item.id;
+        if (!label) return null;
+        return { value: id == null ? label : String(id), label };
+      })
+      .filter(Boolean);
+
+  /** Convierte una lista de nombres sueltos en `[{ value, label }]`. */
+  const opcionesDeNombres = (lista) =>
+    (Array.isArray(lista) ? lista : [])
+      .map((n) => (typeof n === 'string' ? n : n?.nombre ?? ''))
+      .filter(Boolean)
+      .map((n) => ({ value: n, label: n }));
+
   try {
     state.facets = await fetchFacets();
   } catch (error) {
     console.error(`${TAG} fetchFacets() falló; se usan facetas locales.`, error);
-    state.facets = { marcas: [], plataformas: PLATFORMS, regiones: REGIONS, precioMin: 0, precioMax: 0 };
+    state.facets = null;
   }
   const facetas = state.facets || {};
-  llenar(selectMarca, facetas.marcas || []);
-  llenar(selectPlat, facetas.plataformas && facetas.plataformas.length ? facetas.plataformas : PLATFORMS);
-  llenar(selectReg, facetas.regiones && facetas.regiones.length ? facetas.regiones : REGIONS);
+
+  /* ── Tipo: filas reales de dbo.TipoProducto (value = tipo_producto_id) ── */
+  const tiposEstructurados = opcionesDe(facetas.tipos, 'tipo_producto_id');
+  // fallback mock/offline: nombres de CATEGORIES cuando no hay IDs reales
+  llenar(selectTipo, tiposEstructurados.length ? tiposEstructurados : opcionesDeNombres(CATEGORIES), 'Todos');
+
+  /* ── Categoría: las 10 filas reales de dbo.Categoria (value = categoria_id) ── */
+  const categoriasEstructuradas = opcionesDe(facetas.categorias, 'categoria_id');
+  llenar(
+    selectCat,
+    categoriasEstructuradas.length
+      ? categoriasEstructuradas
+      : opcionesDeNombres(facetas.categoriasNombres || facetas.categorias || []),
+    'Todas',
+  );
+
+  /* ── Marca, plataforma y región desde facetas reales ── */
+  llenar(selectMarca, opcionesDeNombres(facetas.marcas), 'Todas');
+  llenar(
+    selectPlat,
+    opcionesDeNombres(facetas.plataformas && facetas.plataformas.length ? facetas.plataformas : PLATFORMS),
+    'Todas',
+  );
+  llenar(selectReg, opcionesDeNombres(facetas.regiones && facetas.regiones.length ? facetas.regiones : REGIONS), 'Todas');
 
   const min = byId('f-price-min');
   const max = byId('f-price-max');
   if (min && facetas.precioMin) min.placeholder = `Mín ${facetas.precioMin}`;
   if (max && facetas.precioMax) max.placeholder = `Máx ${facetas.precioMax}`;
+
+  // Si había un tipo pendiente (atajo del hero), ahora que existen las opciones
+  // se selecciona su `tipo_producto_id` real.
+  if (state.pendingTipo) await aplicarTipoPendiente();
 }
 
-/** Lee el estado actual de los filtros del DOM. */
+/**
+ * Lee el estado actual de los filtros del DOM.
+ *
+ * Fix 1: `#f-type` se envía como `tipo_producto_id` cuando el valor es numérico
+ * (IDs reales de SQL Server) o como `tipo_producto` cuando es texto (fallback
+ * mock). `#f-category` se envía como `categoria_id` (numérico) o `categoria`
+ * (texto). Nunca se manda un nombre de TipoProducto como `categoria`.
+ */
 function readFilters() {
   const val = (id) => {
     const el = byId(id);
     return el ? el.value : '';
   };
+  const tipoValor = String(val('f-type') || '').trim();
+  const categoriaValor = String(val('f-category') || '').trim();
+  const esId = (v) => /^\d+$/.test(v) && Number(v) > 0;
+
   return {
-    q: val('f-q').trim(),
-    categoria: val('f-category'),
+    q: String(val('f-q') || '').trim(),
+    ...(esId(tipoValor) ? { tipo_producto_id: Number(tipoValor) } : tipoValor ? { tipo_producto: tipoValor } : {}),
+    ...(esId(categoriaValor)
+      ? { categoria_id: Number(categoriaValor) }
+      : categoriaValor
+        ? { categoria: categoriaValor }
+        : {}),
     marca: val('f-brand'),
     plataforma: val('f-platform'),
     region: val('f-region'),
@@ -915,7 +1131,15 @@ function buildCard(product, { compact = false } = {}) {
 async function renderList() {
   const grid = byId('list-grid');
   const count = byId('list-count');
-  const vacio = { q: '', categoria: '', marca: '', plataforma: '', region: '', precioMin: '', precioMax: '', soloOfertas: false };
+  const vacio = {
+    q: '',
+    marca: '',
+    plataforma: '',
+    region: '',
+    precioMin: '',
+    precioMax: '',
+    soloOfertas: false,
+  };
   const filtros = grid ? readFilters() : vacio;
 
   const token = ++state.listToken;
@@ -940,7 +1164,7 @@ async function renderList() {
     const soloOfertas = filtros.soloOfertas;
     setText(
       count,
-      total && !Object.values(filtros).some((v) => v !== '' && v !== false)
+      total && !Object.values(filtros).some((v) => v !== '' && v !== false && v !== undefined)
         ? `${countLabel(productos.length)} · ${soloOfertas ? 'solo ofertas' : 'catálogo completo'}`
         : countLabel(productos.length),
     );
@@ -1421,6 +1645,8 @@ function setDrawer(open) {
   if (scrim) scrim.classList.toggle('is-open', open);
   if (open) {
     refreshCart();
+    // Fix 2: al abrir el drawer se sincroniza el bloque de dirección física.
+    syncCheckoutAddressUI();
     const close = byId('cart-close');
     if (close) setTimeout(() => close.focus({ preventScroll: true }), 120);
   }
@@ -1567,6 +1793,9 @@ function renderCart() {
     checkout.disabled = !cart.lineas.length;
     checkout.setAttribute('aria-disabled', cart.lineas.length ? 'false' : 'true');
   }
+
+  // Fix 2: el bloque de dirección depende de la zona y de la sesión.
+  syncCheckoutAddressUI();
 }
 
 /** Llena #ship-zone con las zonas reales del backend mock. */
@@ -1575,6 +1804,7 @@ async function fillShippingZones() {
   if (!select) return;
   try {
     const zonas = await fetchShippingZones();
+    state.zones = Array.isArray(zonas) ? zonas : [];
     select.innerHTML = '';
     for (const z of zonas) {
       const opt = document.createElement('option');
@@ -1585,7 +1815,107 @@ async function fillShippingZones() {
     if (state.cart && state.cart.zona) select.value = state.cart.zona;
   } catch (error) {
     console.error(`${TAG} fetchShippingZones() falló.`, error);
+    state.zones = [];
   }
+}
+
+/* ── Fix 2 · Dirección de entrega física en el drawer ────────────────────── */
+
+/**
+ * Devuelve la zona seleccionada en `#ship-zone` (o la del carrito) junto con su
+ * fila real de `sp_listar_zonas_envio`.
+ * @returns {{codigo:string, fila:object|null, esFisica:boolean}}
+ */
+function zonaSeleccionada() {
+  const select = byId('ship-zone');
+  const valor = String((select && select.value) || state.cart?.zona || 'DIGITAL');
+  const zonas = Array.isArray(state.zones) ? state.zones : [];
+  const fila = zonas.find((z) => String(z.id) === valor) || null;
+  const codigo = String(fila?.id ?? valor).toUpperCase();
+  // Física = no es DIGITAL y tiene tarifa > 0; o el código no es DIGITAL/1.
+  const esFisica =
+    fila != null
+      ? codigo !== 'DIGITAL' && Number(fila.tarifa) > 0
+      : codigo !== 'DIGITAL' && codigo !== '1' && codigo !== '';
+  return { codigo, fila, esFisica };
+}
+
+/**
+ * Sincroniza el bloque de dirección de entrega física del drawer:
+ *  · zona digital (o sin sesión en modo mock) → oculta `#checkout-addr-wrap`.
+ *  · zona física con sesión → muestra el bloque y carga las direcciones activas.
+ *  · con direcciones → muestra `#checkout-direccion` y preselecciona la principal.
+ *  · sin direcciones → muestra `#checkout-addr-empty` con el enlace a `#cuenta`.
+ *
+ * @param {{force?: boolean}} [opts] `force` recarga las direcciones del backend
+ */
+async function syncCheckoutAddressUI({ force = false } = {}) {
+  const wrap = byId('checkout-addr-wrap');
+  const selectDir = byId('checkout-direccion');
+  const vacio = byId('checkout-addr-empty');
+  if (!wrap && !selectDir) return;
+
+  const { esFisica } = zonaSeleccionada();
+  // En modo mock la sesión es el login demo; en modo API, la cookie/JWT.
+  const haySesion = Boolean(state.user);
+
+  // Zona digital, o sin sesión → no hay dirección de entrega que elegir.
+  if (!esFisica || !haySesion) {
+    if (wrap) wrap.hidden = true;
+    return;
+  }
+  if (wrap) wrap.hidden = false;
+
+  // Carga perezosa de las direcciones activas del cliente (una vez por sesión
+  // y cada vez que se fuerza tras un login o una zona física).
+  if (force || !Array.isArray(state.addresses) || state.addresses.length === 0) {
+    try {
+      const lista = await fetchAddresses();
+      state.addresses = (Array.isArray(lista) ? lista : []).filter((d) => d && d.activo !== false);
+    } catch (error) {
+      console.warn(`${TAG} fetchAddresses() falló; no se pueden listar direcciones.`, error);
+      state.addresses = Array.isArray(state.addresses) ? state.addresses : [];
+    }
+  }
+  const activas = Array.isArray(state.addresses) ? state.addresses.filter((d) => d && d.activo !== false) : [];
+
+  if (activas.length === 0) {
+    if (selectDir) {
+      selectDir.innerHTML = '';
+      selectDir.hidden = true;
+    }
+    if (vacio) vacio.hidden = false;
+    const enlace = byId('checkout-addr-link');
+    if (enlace && !enlace.dataset.bound) {
+      enlace.dataset.bound = 'true';
+      enlace.addEventListener('click', (e) => {
+        e.preventDefault();
+        setDrawer(false);
+        navigate('#cuenta');
+      });
+    }
+    return;
+  }
+
+  if (selectDir) {
+    const previo = selectDir.value;
+    selectDir.innerHTML = '';
+    for (const d of activas) {
+      const opt = document.createElement('option');
+      opt.value = String(d.direccion_id ?? d.id);
+      const etiqueta = d.etiqueta || 'Dirección';
+      const zona = [d.provincia, d.canton].filter(Boolean).join(', ');
+      opt.textContent = zona ? `${etiqueta} · ${zona}` : etiqueta;
+      if (d.es_principal) opt.textContent += ' (Principal)';
+      selectDir.appendChild(opt);
+    }
+    // Preselección: la principal, o la primera activa; respeta una elección previa.
+    const principal = activas.find((d) => d.es_principal === true) || activas[0];
+    const valores = activas.map((d) => String(d.direccion_id ?? d.id));
+    selectDir.value = previo && valores.includes(previo) ? previo : String(principal.direccion_id ?? principal.id);
+    selectDir.hidden = false;
+  }
+  if (vacio) vacio.hidden = true;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1627,8 +1957,9 @@ function bindStaticHandlers() {
   qsa('a[data-category]').forEach((a) => {
     a.addEventListener('click', (e) => {
       e.preventDefault();
-      /* chip de categoría del hero = conjunto de filtros nuevo (sin búsqueda previa) */
-      irCatalogo({ reset: true, categoria: a.dataset.category });
+      /* atajo de TIPO del hero (Game Keys / Skins…): filtra por #f-type, no por
+         #f-category (que es la categoría real de dbo.Categoria). */
+      irCatalogo({ reset: true, tipo: a.dataset.category });
     });
   });
 
@@ -1703,7 +2034,7 @@ function bindStaticHandlers() {
       scheduleListRender();
     });
   }
-  ['f-category', 'f-brand', 'f-platform', 'f-region'].forEach((id) => {
+  FILTER_SELECT_IDS.forEach((id) => {
     const select = byId(id);
     if (select) select.addEventListener('change', scheduleListRender);
   });
@@ -1715,7 +2046,7 @@ function bindStaticHandlers() {
         const el = byId(id);
         if (el) el.value = '';
       }
-      for (const id of ['f-category', 'f-brand', 'f-platform', 'f-region']) {
+      for (const id of FILTER_SELECT_IDS) {
         const el = byId(id);
         if (el) el.value = '';
       }
@@ -1780,6 +2111,9 @@ function bindStaticHandlers() {
         console.error(`${TAG} setShippingZone("${zona.value}") falló.`, error);
         setMsg(byId('checkout-msg'), 'No pudimos cambiar la zona de entrega.', 'error');
       }
+      // Fix 2: al pasar de digital a física (o al revés) se recalcula el bloque
+      // de dirección del drawer.
+      syncCheckoutAddressUI();
     });
   }
 
@@ -1891,14 +2225,39 @@ async function onCheckout() {
     setMsg(msg, 'Tu carrito está vacío.', 'error');
     return;
   }
+
+  /* Fix 2: la dirección solo aplica a la entrega física; la zona decide el
+     `tipo_entrega` y el `zona_envio_id` reales. */
+  const { esFisica, codigo: zonaCodigo, fila: zonaFila } = zonaSeleccionada();
+  const direccionId = esFisica ? Number(byId('checkout-direccion')?.value || 0) || null : null;
+
+  if (esFisica && state.apiMode && !direccionId) {
+    const sinDirecciones = !Array.isArray(state.addresses) || state.addresses.length === 0;
+    if (sinDirecciones) {
+      setMsgConEnlaces(
+        msg,
+        'Para la entrega física necesitás registrar una dirección activa.',
+        'error',
+        [{ href: '#cuenta', text: 'Agregar dirección en Mi Cuenta →' }],
+      );
+      showToast('Registrá una dirección de entrega en Mi Cuenta.');
+      return;
+    }
+  }
+
   if (btn) btn.disabled = true;
   setMsg(msg, 'Confirmando pedido…', 'ok');
 
   try {
     const resultado = await confirmCheckout({
-      direccionId: 'DIR-001',
+      direccion_id: esFisica ? direccionId : null,
+      direccionId: esFisica ? direccionId : null,
+      zona_envio_id: zonaFila?.zona_id ?? null,
+      zonaEnvio: zonaCodigo || cart.zona || 'DIGITAL',
+      tipo_entrega: esFisica ? 'FisicoSimulado' : 'Digital',
       metodoPago: 'SINPE_MOVIL',
-      zonaEnvio: cart.zona || 'DIGITAL',
+      metodo_pago_id: 1,
+      codigoPromocion: cart.promo ? cart.promo.code : undefined,
     });
     const texto = `Pedido ${resultado.pedidoId} confirmado · ${resultado.estado} · total ${formatCRC(resultado.total)}. Los códigos quedan reservados y se revelan al pasar a Enviado.`;
     if (state.apiMode) {

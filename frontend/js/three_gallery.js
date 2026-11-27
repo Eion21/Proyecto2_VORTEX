@@ -60,16 +60,19 @@ const DRAG_SENS_COARSE = 0.0042;   // rad/px móvil
 const DRAG_THRESHOLD = 6;          // px
 const TH_TAU = 0.36;               // suavizado th (~0.8 s de inercia)
 
-const C_PAPER = '#F1E4CD';
-const C_COBALT = '#0038A8';
-const C_WOOD = '#C9B48F';
-const C_CREAM = '#F7EFE0';
+const C_BG = '#0A0E1A';      // fondo/niebla de la escena
+const C_CYAN = '#00E5FF';    // marco estándar + acentos
+const C_MAGENTA = '#FF2D7A'; // marco ofertas / Skins
+const C_YELLOW = '#FFD84D';  // marco destacados + precio
+const C_LINE = '#2B3A5C';    // hairlines / borde
+const C_PANEL = '#111A2E';   // fondo de portada de respaldo y fichas
+const C_TEXT = '#F2F5FF';    // texto principal
+const C_MUTED = '#8C97AD';   // metadatos
 
-const DISPLAY_FONT = "'Oswald', 'Arial Narrow', 'Helvetica Neue', sans-serif";
-const SERIF_FONT = "'Newsreader', Georgia, 'Times New Roman', serif";
+const DISPLAY_FONT = "'Chakra Petch', 'Barlow Condensed', 'Oswald', 'Arial Narrow', sans-serif";
+const SERIF_FONT = "'Barlow Condensed', 'Chakra Petch', Georgia, serif";
 const MONO_FONT = "'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
-const WOOD_CATEGORIES = new Set(['Gift Cards', 'Skins', 'Cuentas Demo']);
 const STEP_CATEGORIES = new Set(['Game Keys', 'Gift Cards', 'Skins', 'DLC', 'Cuentas Demo', 'Monedas']);
 
 /* ------------------------------------------------------------------ */
@@ -132,7 +135,7 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-/** Grano sutil (ruido risograph) sobre un canvas 2D. */
+/** Grano sutil (ruido arcade) sobre un canvas 2D. */
 function addGrain(ctx, w, h, rnd, { amount = 1400, alpha = 0.05, size = 1.4 } = {}) {
   const n = Math.round(amount);
   for (let i = 0; i < n; i += 1) {
@@ -140,14 +143,14 @@ function addGrain(ctx, w, h, rnd, { amount = 1400, alpha = 0.05, size = 1.4 } = 
     const y = rnd() * h;
     const a = alpha * (0.35 + rnd() * 0.95);
     ctx.fillStyle = rnd() > 0.5
-      ? `rgba(0,56,168,${a.toFixed(3)})`
-      : `rgba(255,252,244,${(a * 1.45).toFixed(3)})`;
+      ? `rgba(0,229,255,${a.toFixed(3)})`
+      : `rgba(242,245,255,${(a * 1.45).toFixed(3)})`;
     ctx.fillRect(x, y, size, size);
   }
 }
 
 /** Trama de semitonos suave (puntos). */
-function addHalftone(ctx, w, h, rnd, { step = 8, r = 1.2, color = '0,56,168', alpha = 0.1 } = {}) {
+function addHalftone(ctx, w, h, rnd, { step = 8, r = 1.2, color = '0,229,255', alpha = 0.1 } = {}) {
   for (let y = step * 0.5; y < h; y += step) {
     for (let x = step * 0.5; x < w; x += step) {
       const a = alpha * (0.5 + rnd() * 0.55);
@@ -161,7 +164,7 @@ function addHalftone(ctx, w, h, rnd, { step = 8, r = 1.2, color = '0,56,168', al
 
 /** Manchas suaves de grano: a diferencia de los rectángulos de 1px, se
  *  submuestrean sin producir bandas rectangulares al mirar en ángulo rasante. */
-function addSoftGrain(ctx, w, h, rnd, { amount = 220, radius = 14, alpha = 0.05, color = '0,56,168' } = {}) {
+function addSoftGrain(ctx, w, h, rnd, { amount = 220, radius = 14, alpha = 0.05, color = '0,229,255' } = {}) {
   for (let i = 0; i < amount; i += 1) {
     const x = rnd() * w;
     const y = rnd() * h;
@@ -215,10 +218,11 @@ function fitLines(ctx, text, maxWidth, maxLines) {
 function drawFallbackCover(ctx, W, H, product = {}) {
   const rnd = mulberry32(hashString(String(product.id || product.nombre || 'vortex')));
   const cat = String(product.categoria || 'Game Keys');
-  const darkBg = !WOOD_CATEGORIES.has(cat);
-  const bg = darkBg ? C_COBALT : C_PAPER;
-  const ink = darkBg ? C_CREAM : C_COBALT;
-  const cream = C_CREAM;
+  const bg = C_PANEL;
+  const ink = cat === 'Skins' || cat === 'Cuentas Demo'
+    ? C_MAGENTA
+    : (cat === 'Gift Cards' || cat === 'Monedas' ? C_YELLOW : C_CYAN);
+  const cream = C_TEXT;
 
   ctx.save();
   ctx.fillStyle = bg;
@@ -228,8 +232,8 @@ function drawFallbackCover(ctx, W, H, product = {}) {
   addHalftone(ctx, W, H * 0.66, rnd, {
     step: 9,
     r: 1.55,
-    color: darkBg ? '247,239,224' : '0,56,168',
-    alpha: darkBg ? 0.1 : 0.15,
+    color: '0,229,255',
+    alpha: 0.12,
   });
 
   // ícono geométrico: arcos concéntricos tipo risograph + barra diagonal
@@ -277,17 +281,17 @@ function drawFallbackCover(ctx, W, H, product = {}) {
   ctx.fillStyle = bg;
   ctx.fillText(platform, W - 48 - pw + 17, 79);
 
-  // badge de descuento (--signal)
+  // badge de descuento (amarillo arcade)
   if (Number.isFinite(product.descuento_pct) && product.descuento_pct > 0) {
-    ctx.fillStyle = '#C83E2B';
+    ctx.fillStyle = C_YELLOW;
     roundRectPath(ctx, 48, 112, 128, 46, 5);
     ctx.fill();
-    ctx.fillStyle = cream;
+    ctx.fillStyle = C_BG;
     ctx.font = `500 24px ${MONO_FONT}`;
     ctx.fillText(`-${Math.round(product.descuento_pct)}%`, 68, 144);
   }
 
-  // título (Oswald, multilínea)
+  // título (Barlow Condensed / Chakra Petch, multilínea)
   const title = String(product.nombre || 'Producto VÓRTEX');
   let size = 66;
   let lines = [];
@@ -304,21 +308,21 @@ function drawFallbackCover(ctx, W, H, product = {}) {
     ctx.fillText(ln, 48, baseY - (lines.length - 1 - i) * lh);
   });
 
-  // marca (Newsreader italic)
+  // marca (Barlow Condensed italic)
   ctx.globalAlpha = 0.82;
   ctx.font = `italic 400 34px ${SERIF_FONT}`;
   ctx.fillText(String(product.marca || 'VÓRTEX'), 48, baseY + 54);
   ctx.globalAlpha = 1;
 
-  // badge DEMO · ENTREGA SIMULADA
+  // badge DEMO · SIMULADA
   if (product.es_demo) {
-    ctx.fillStyle = darkBg ? cream : C_COBALT;
+    ctx.fillStyle = C_MAGENTA;
     roundRectPath(ctx, 48, H - 96, W - 96, 50, 5);
     ctx.fill();
-    ctx.fillStyle = darkBg ? C_COBALT : cream;
+    ctx.fillStyle = C_BG;
     ctx.font = `500 21px ${MONO_FONT}`;
     try { ctx.letterSpacing = '2px'; } catch (_) { /* opcional */ }
-    ctx.fillText('DEMO · ENTREGA SIMULADA', 66, H - 62);
+    ctx.fillText('DEMO · SIMULADA', 66, H - 62);
     try { ctx.letterSpacing = '0px'; } catch (_) { /* opcional */ }
   } else if (Number.isFinite(product.rating) && product.rating > 0) {
     ctx.fillStyle = ink;
@@ -338,7 +342,7 @@ function makeCoverCanvas(product) {
   const H = 915;
   const target = canvas2d(W, H);
   const ctx = target.getContext('2d');
-  ctx.fillStyle = C_PAPER;
+  ctx.fillStyle = C_PANEL;
   ctx.fillRect(0, 0, W, H);
 
   let source = null;
@@ -358,27 +362,30 @@ function makeCoverCanvas(product) {
     try {
       drawFallbackCover(ctx, W, H, product);
     } catch (__) {
-      ctx.fillStyle = C_COBALT;
+      ctx.fillStyle = C_PANEL;
       ctx.fillRect(0, 0, W, H);
     }
   }
   return target;
 }
 
-/** Ficha de pared: canvas 640×260 cobalto, 3 líneas tipográficas. */
+/** Ficha de pared: canvas 640×260 panel oscuro, 3 líneas tipográficas. */
 function drawLabel(canvas, product) {
   const W = canvas.width;
   const H = canvas.height;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = C_COBALT;
+  ctx.fillStyle = C_PANEL;
   ctx.fillRect(0, 0, W, H);
+  // borde superior de 4px en cian (#00E5FF), remate arcade del panel
+  ctx.fillStyle = C_CYAN;
+  ctx.fillRect(0, 0, W, 4);
 
-  // acentos risograph muy sutiles (halftone + hairline) bajo las 3 líneas
+  // acentos muy sutiles (halftone cian + hairline) bajo las 3 líneas
   const rnd = mulberry32(hashString(`label:${product.id || product.nombre || 'v'}`));
-  addHalftone(ctx, W, H, rnd, { step: 11, r: 1.15, color: '247,239,224', alpha: 0.055 });
+  addHalftone(ctx, W, H, rnd, { step: 11, r: 1.15, color: '0,229,255', alpha: 0.06 });
   ctx.globalAlpha = 0.5;
-  ctx.fillStyle = C_CREAM;
+  ctx.fillStyle = C_LINE;
   ctx.fillRect(46, 116, W - 92, 1);
   ctx.fillRect(46, 190, W - 92, 1);
   ctx.globalAlpha = 1;
@@ -386,16 +393,16 @@ function drawLabel(canvas, product) {
   const padX = 46;
   const maxW = W - padX * 2 - 8;
 
-  // Línea 1 — Publisher / Marca · Newsreader 500 54px
+  // Línea 1 — Publisher / Marca · Chakra Petch / Barlow Condensed 600 · #8C97AD
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = C_CREAM;
-  ctx.font = `500 54px ${SERIF_FONT}`;
+  ctx.fillStyle = C_MUTED;
+  ctx.font = `600 54px ${DISPLAY_FONT}`;
   let line1 = String(product.marca || 'VÓRTEX').toUpperCase();
   if (ctx.measureText(line1).width > maxW) {
     let s = 54;
     for (; s >= 30; s -= 2) {
-      ctx.font = `500 ${s}px ${SERIF_FONT}`;
+      ctx.font = `600 ${s}px ${DISPLAY_FONT}`;
       if (ctx.measureText(line1).width <= maxW) break;
     }
     if (ctx.measureText(line1).width > maxW) {
@@ -405,13 +412,13 @@ function drawLabel(canvas, product) {
   }
   ctx.fillText(line1, padX, 82);
 
-  // Línea 2 — Nombre · Newsreader italic 400 50px
-  ctx.font = `italic 400 50px ${SERIF_FONT}`;
+  // Línea 2 — Nombre · Barlow Condensed italic · #F2F5FF
+  ctx.font = `italic 600 50px ${DISPLAY_FONT}`;
   let line2 = String(product.nombre || 'Producto VÓRTEX');
   if (ctx.measureText(line2).width > maxW) {
     let s = 50;
     for (; s >= 28; s -= 2) {
-      ctx.font = `italic 400 ${s}px ${SERIF_FONT}`;
+      ctx.font = `italic 600 ${s}px ${DISPLAY_FONT}`;
       if (ctx.measureText(line2).width <= maxW) break;
     }
     if (ctx.measureText(line2).width > maxW) {
@@ -419,16 +426,18 @@ function drawLabel(canvas, product) {
       line2 += '…';
     }
   }
+  ctx.fillStyle = C_TEXT;
   ctx.fillText(line2, padX, 168);
 
-  // Línea 3 — STEAM · GLOBAL · ₡14.500  (o DEMO · CUENTA FICTICIA) · DM Mono 400 28px 70%
+  // Línea 3 — STEAM · GLOBAL · ₡14.500 (o DEMO · CUENTA FICTICIA) · DM Mono
+  // #FFD84D normal · #FF2D7A si es DEMO
   const cat = String(product.categoria || '');
   const isDemo = !!product.es_demo || cat === 'Skins' || cat === 'Cuentas Demo';
   const line3 = isDemo
     ? 'DEMO · CUENTA FICTICIA'
     : `${String(product.plataforma || 'STEAM').toUpperCase()} · ${String(product.region || 'GLOBAL').toUpperCase()} · ${formatCRC(product.precio)}`;
   ctx.font = `400 28px ${MONO_FONT}`;
-  ctx.fillStyle = 'rgba(247, 239, 224, 0.70)';
+  ctx.fillStyle = isDemo ? 'rgba(255, 45, 122, 0.9)' : 'rgba(255, 216, 77, 0.9)';
   ctx.fillText(line3, padX, 236);
 }
 
@@ -499,8 +508,8 @@ export function initGallery(host, options = {}) {
 
   /* ---------------- Escena ---------------- */
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(C_PAPER);
-  scene.fog = new THREE.Fog(C_PAPER, 10, 46);
+  scene.background = new THREE.Color(C_BG);
+  scene.fog = new THREE.Fog(C_BG, 10, 46);
 
   function verticalGradientTexture({ w = 2048, h = 672, stops, seed = 1, halftoneAlpha = 0.05, grain = 1800 }) {
     const c = canvas2d(w, h);
@@ -512,8 +521,8 @@ export function initGallery(host, options = {}) {
     const rnd = mulberry32(seed);
     // Semitono fino y sutil. La textura tiene el MISMO aspecto que la porción
     // de pared que cubre, así los puntos salen redondos (~1.5 cm) y no guiones.
-    addHalftone(ctx, w, h, rnd, { step: 11, r: 1.6, color: '0,56,168', alpha: halftoneAlpha });
-    addHalftone(ctx, w, h, rnd, { step: 15, r: 1.5, color: '255,252,244', alpha: halftoneAlpha * 0.75 });
+    addHalftone(ctx, w, h, rnd, { step: 11, r: 1.6, color: '0,229,255', alpha: halftoneAlpha });
+    addHalftone(ctx, w, h, rnd, { step: 15, r: 1.5, color: '43,58,92', alpha: halftoneAlpha * 0.75 });
     addGrain(ctx, w, h, rnd, { amount: grain * 0.35, alpha: 0.05, size: 3.4 });
     return c;
   }
@@ -523,8 +532,8 @@ export function initGallery(host, options = {}) {
     const tex = makeTexture(
       verticalGradientTexture({
         seed: 7,
-        stops: [[0, '#E7D8BE'], [0.52, '#F3E8D4'], [1, '#DFCCA9']],
-        halftoneAlpha: 0.055,
+        stops: [[0, '#080C16'], [0.52, '#111A2E'], [1, '#0A0E1A']],
+        halftoneAlpha: 0.06,
       }),
       { repeatX: 6, repeatY: 1 },
     );
@@ -544,8 +553,8 @@ export function initGallery(host, options = {}) {
     const tex = makeTexture(
       verticalGradientTexture({
         seed: 19,
-        stops: [[0, '#EBDEC6'], [0.5, '#F7EFE0'], [1, '#E3D1B0']],
-        halftoneAlpha: 0.055,
+        stops: [[0, '#0D1528'], [0.5, '#17233D'], [1, '#0A0E1A']],
+        halftoneAlpha: 0.06,
       }),
       { repeatX: 4, repeatY: 1 },
     );
@@ -565,15 +574,15 @@ export function initGallery(host, options = {}) {
     const c = canvas2d(w, h);
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(w / 2, h / 2, w * 0.06, w / 2, h / 2, w * 0.5);
-    g.addColorStop(0, '#E8D7B9');
-    g.addColorStop(0.55, '#E2CEAC');
-    g.addColorStop(1, '#DECAA6');
+    g.addColorStop(0, '#0A0E1A');
+    g.addColorStop(0.5, '#131E36');
+    g.addColorStop(1, '#080C16');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // Grano suave de baja frecuencia (se ve como papel, no como artefactos)
+    // Grano suave de baja frecuencia (se ve como panel, no como artefactos)
     const rnd = mulberry32(41);
     addSoftGrain(ctx, w, h, rnd, { amount: 340, radius: 26, alpha: 0.055 });
-    addSoftGrain(ctx, w, h, rnd, { amount: 260, radius: 20, alpha: 0.045, color: '255,252,244' });
+    addSoftGrain(ctx, w, h, rnd, { amount: 260, radius: 20, alpha: 0.045, color: '242,245,255' });
     const tex = makeTexture(c);
     const geo = new THREE.CircleGeometry(18, 160);
     const mat = new THREE.MeshBasicMaterial({ map: tex });
@@ -584,11 +593,11 @@ export function initGallery(host, options = {}) {
     scene.add(mesh);
   }
 
-  // Techo: CircleGeometry(18,160) #F5EBDA, BackSide, y = 6.2
+  // Techo: CircleGeometry(18,160) #070B14, BackSide, y = 6.2
   {
     const c = canvas2d(512, 512);
     const ctx = c.getContext('2d');
-    ctx.fillStyle = '#F5EBDA';
+    ctx.fillStyle = '#070B14';
     ctx.fillRect(0, 0, 512, 512);
     const rnd = mulberry32(99);
     addGrain(ctx, 512, 512, rnd, { amount: 900, alpha: 0.035, size: 1.4 });
@@ -604,17 +613,17 @@ export function initGallery(host, options = {}) {
   }
 
   /* ---------------- Texturas compartidas de las capas ---------------- */
-  // Halo: 2.1PW × 1.75PH, gradiente radial crema/blanco 0.9 → 0
+  // Halo: 2.1PW × 1.75PH, gradiente radial cian 0.22 → 0
   let haloMat;
   {
     const s = 256;
     const c = canvas2d(s, s);
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    g.addColorStop(0, 'rgba(255, 252, 245, 0.9)');
-    g.addColorStop(0.45, 'rgba(253, 246, 232, 0.5)');
-    g.addColorStop(0.78, 'rgba(241, 228, 205, 0.14)');
-    g.addColorStop(1, 'rgba(241, 228, 205, 0)');
+    g.addColorStop(0, 'rgba(0, 229, 255, 0.14)');
+    g.addColorStop(0.45, 'rgba(0, 229, 255, 0.08)');
+    g.addColorStop(0.78, 'rgba(0, 229, 255, 0.03)');
+    g.addColorStop(1, 'rgba(0, 229, 255, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
     const tex = makeTexture(c);
@@ -628,16 +637,16 @@ export function initGallery(host, options = {}) {
     materials.add(haloMat);
   }
 
-  // Sombra proyectada teñida de cobalto
+  // Sombra proyectada (negro suave)
   let shadowMat;
   {
     const s = 256;
     const c = canvas2d(s, s);
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    g.addColorStop(0, 'rgba(0, 38, 122, 0.16)');
-    g.addColorStop(0.55, 'rgba(0, 38, 122, 0.09)');
-    g.addColorStop(1, 'rgba(0, 38, 122, 0)');
+    g.addColorStop(0, 'rgba(0, 0, 0, 0.65)');
+    g.addColorStop(0.55, 'rgba(0, 0, 0, 0.30)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, s, s);
     const tex = makeTexture(c);
@@ -650,10 +659,16 @@ export function initGallery(host, options = {}) {
     materials.add(shadowMat);
   }
 
-  // Marcos: cobalto o papel/madera clara según categoría
+  // Marcos: #FF2D7A ofertas/Skins · #FFD84D destacados o Gift Cards · #00E5FF resto
   const frameMats = new Map();
-  function frameMatFor(cat) {
-    const key = WOOD_CATEGORIES.has(cat) ? C_WOOD : C_COBALT;
+  function frameMatFor(product) {
+    const cat = String((product && product.categoria) || '');
+    const tipo = String((product && product.tipo) || '');
+    const key = ((product && product.en_oferta) || cat === 'Skins' || tipo === 'Skins')
+      ? C_MAGENTA
+      : ((product && product.destacado) || cat === 'Gift Cards' || tipo === 'Gift Cards'
+        ? C_YELLOW
+        : C_CYAN);
     if (!frameMats.has(key)) {
       const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(key) });
       materials.add(m);
@@ -800,7 +815,7 @@ export function initGallery(host, options = {}) {
     shadow.renderOrder = -1;
 
     // 3. Marco
-    const frame = new THREE.Mesh(unitBox, frameMatFor(String(slot.product.categoria || '')));
+    const frame = new THREE.Mesh(unitBox, frameMatFor(slot.product));
     frame.scale.set(PW + 0.07, PH + 0.07, 0.06);
     frame.position.set(0, PY, 0.045);
 

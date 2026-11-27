@@ -26,6 +26,104 @@
  *  @type {string[]} */
 export const CATEGORIES = ['Game Keys', 'Gift Cards', 'Skins', 'DLC', 'Cuentas Demo', 'Monedas'];
 
+/**
+ * Tipos de producto mock con los MISMOS IDs que `dbo.TipoProducto`
+ * (`sql/02_datos.sql` §9): 1 Game Keys … 6 Monedas.
+ * @type {{tipo_producto_id:number,nombre:string,es_simulado:boolean,requiere_codigo:boolean}[]}
+ */
+export const MOCK_TIPOS = [
+  { tipo_producto_id: 1, nombre: 'Game Keys', es_simulado: false, requiere_codigo: true },
+  { tipo_producto_id: 2, nombre: 'Gift Cards', es_simulado: false, requiere_codigo: true },
+  { tipo_producto_id: 3, nombre: 'Skins', es_simulado: true, requiere_codigo: false },
+  { tipo_producto_id: 4, nombre: 'DLC', es_simulado: false, requiere_codigo: true },
+  { tipo_producto_id: 5, nombre: 'Cuentas Demo', es_simulado: true, requiere_codigo: false },
+  { tipo_producto_id: 6, nombre: 'Monedas', es_simulado: false, requiere_codigo: false },
+];
+
+/**
+ * Categorías mock con los MISMOS IDs que `dbo.Categoria`
+ * (`sql/02_datos.sql` §8): las 10 filas reales, IDs 1..10.
+ * @type {{categoria_id:number,nombre:string}[]}
+ */
+export const MOCK_CATEGORIAS = [
+  { categoria_id: 1, nombre: 'Acción y Aventura' },
+  { categoria_id: 2, nombre: 'Thriller Narrativo' },
+  { categoria_id: 3, nombre: 'Simulación y Estrategia' },
+  { categoria_id: 4, nombre: 'Tarjetas de Saldo' },
+  { categoria_id: 5, nombre: 'Cosméticos y Skins' },
+  { categoria_id: 6, nombre: 'Expansiones y Pases' },
+  { categoria_id: 7, nombre: 'Cuentas de Demostración' },
+  { categoria_id: 8, nombre: 'Moneda Virtual' },
+  { categoria_id: 9, nombre: 'RPG y Fantasía' },
+  { categoria_id: 10, nombre: 'Indie y Cooperativo' },
+];
+
+/**
+ * Categoría real (`dbo.Categoria`, IDs 1..10) que corresponde a cada tipo en el
+ * mock, espejo de las filas de `dbo.Producto` de `sql/02_datos.sql`.
+ * `categoria` del mock sigue siendo el tipo (Game Keys, Skins…) porque es lo que
+ * consumen el hero, el pasillo 3D y las portadas; la categoría de género va en
+ * `categoria_genero` + `categoria_id`.
+ */
+const CATEGORIA_POR_TIPO_MOCK = {
+  'Game Keys': 1, // Acción y Aventura
+  'Gift Cards': 4, // Tarjetas de Saldo
+  Skins: 5, // Cosméticos y Skins
+  DLC: 6, // Expansiones y Pases
+  'Cuentas Demo': 7, // Cuentas de Demostración
+  Monedas: 8, // Moneda Virtual
+};
+
+/** Variaciones de categoría para que el mock no caiga siempre en la misma. */
+const CATEGORIA_OVERRIDE_MOCK = {
+  P002: 2, // Thriller Narrativo
+  P003: 3, // Simulación y Estrategia
+  P007: 9, // RPG y Fantasía
+  P011: 10, // Indie y Cooperativo
+};
+
+/** Nombre del tipo mock a partir de su ID (1..6). */
+function nombreTipoMock(tipoId) {
+  const id = enteroPositivo(tipoId);
+  if (!id) return '';
+  const fila = MOCK_TIPOS.find((t) => t.tipo_producto_id === id);
+  return fila ? fila.nombre : '';
+}
+
+/** Nombre de la categoría mock a partir de su ID (1..10). */
+function nombreCategoriaMock(categoriaId) {
+  const id = enteroPositivo(categoriaId);
+  if (!id) return '';
+  const fila = MOCK_CATEGORIAS.find((c) => c.categoria_id === id);
+  return fila ? fila.nombre : '';
+}
+
+/** Alias legados de `producto.tipo` → nombre de `dbo.TipoProducto`. */
+const ALIAS_TIPO_MOCK = {
+  'game key': 'Game Keys',
+  'gift card': 'Gift Cards',
+  'skin (simulada)': 'Skins',
+  skin: 'Skins',
+  dlc: 'DLC',
+  'cuenta demo (ficticia)': 'Cuentas Demo',
+  'cuenta demo': 'Cuentas Demo',
+  monedas: 'Monedas',
+};
+
+/**
+ * ID del tipo mock (1..6) a partir de un nombre: acepta el nombre real de
+ * `dbo.TipoProducto` (`'Game Keys'`) o el alias legado del mock (`'Game Key'`).
+ * @param {string} nombre
+ * @returns {number|null}
+ */
+function idTipoMock(nombre) {
+  const buscado = normalizar(nombre).trim();
+  if (!buscado) return null;
+  const canonico = ALIAS_TIPO_MOCK[buscado] ?? textoLimpio(nombre);
+  const fila = MOCK_TIPOS.find((t) => normalizar(t.nombre) === normalizar(canonico));
+  return fila ? fila.tipo_producto_id : null;
+}
+
 /** Plataformas soportadas por las variantes (columna `plataforma` en SQL). */
 export const PLATFORMS = ['Steam', 'Xbox', 'PlayStation', 'Epic'];
 
@@ -52,11 +150,8 @@ const ZONAS_ENVIO = [
   { id: 'RESTO', nombre: 'Resto del país', tarifa: 4000 },
 ];
 
-/** Direcciones mock del cliente autenticado (≙ `sp_listar_direcciones`). */
-const DIRECCIONES_MOCK = [
-  { id: 'DIR-001', nombre: 'Casa · San Pedro' },
-  { id: 'DIR-002', nombre: 'Oficina · Cartago' },
-];
+/* Las direcciones mock viven en `direccionesDeMock()` (más abajo), que es la
+   fuente mutable que refleja `sp_listar_direcciones` con los IDs reales. */
 
 /** Clave de persistencia del carrito en `localStorage`. */
 const CART_KEY = 'vortex.cart';
@@ -684,7 +779,7 @@ const RAW_PRODUCTS = [
     imagen_url: null,
     destacado: true,
     en_oferta: true,
-    acento: '#0038A8',
+    acento: '#00E5FF',
     variantes: [
       { sku: 'VX-ASH-STEAM-GL', plataforma: 'Steam', region: 'GLOBAL', precio: 14500, stock: 12 },
       { sku: 'VX-ASH-XBOX-GL', plataforma: 'Xbox', region: 'GLOBAL', precio: 15200, stock: 5 },
@@ -763,7 +858,7 @@ const RAW_PRODUCTS = [
     imagen_url: null,
     destacado: false,
     en_oferta: false,
-    acento: '#0038A8',
+    acento: '#FFD84D',
     variantes: [
       { sku: 'VX-GC25-GL', plataforma: 'Steam', region: 'GLOBAL', precio: 25000, stock: 40 },
       { sku: 'VX-GC25-LATAM', plataforma: 'Steam', region: 'LATAM', precio: 25000, stock: 22 },
@@ -815,7 +910,7 @@ const RAW_PRODUCTS = [
     imagen_url: null,
     destacado: false,
     en_oferta: false,
-    acento: '#0038A8',
+    acento: '#00E5FF',
     variantes: [
       { sku: 'VX-SKN-NUC-STM-GL', plataforma: 'Steam', region: 'GLOBAL', precio: 4500, stock: 6 },
       { sku: 'VX-SKN-NUC-EPC-GL', plataforma: 'Epic', region: 'GLOBAL', precio: 4700, stock: 2 },
@@ -916,7 +1011,7 @@ const RAW_PRODUCTS = [
     imagen_url: null,
     destacado: false,
     en_oferta: false,
-    acento: '#C83E2B',
+    acento: '#FF2D7A',
     variantes: [
       { sku: 'VX-DEMO-IN7-STM-GL', plataforma: 'Steam', region: 'GLOBAL', precio: 3500, stock: 1 },
       { sku: 'VX-DEMO-IN7-EPC-GL', plataforma: 'Epic', region: 'GLOBAL', precio: 3900, stock: 0 },
@@ -1006,6 +1101,14 @@ const db = {
 function hidratar(producto) {
   const variantes = (producto.variantes || []).map((v) => ({ ...v }));
   const porDefecto = variantes[0];
+  const tipoCrudo = textoLimpio(producto.tipo ?? producto.categoria);
+  const tipoId = enteroPositivo(producto.tipo_producto_id) ?? idTipoMock(tipoCrudo);
+  const tipoNombre = textoLimpio(producto.categoria ?? producto.tipo) || nombreTipoMock(tipoId);
+  const categoriaId =
+    enteroPositivo(producto.categoria_id) ??
+    enteroPositivo(CATEGORIA_OVERRIDE_MOCK[producto.id]) ??
+    enteroPositivo(CATEGORIA_POR_TIPO_MOCK[tipoNombre]) ??
+    null;
   return {
     ...producto,
     variantes,
@@ -1014,6 +1117,10 @@ function hidratar(producto) {
     sku: producto.sku || porDefecto?.sku || null,
     precio: producto.precio,
     stock: porDefecto ? porDefecto.stock : 0,
+    // ── Fix 1: IDs reales de SQL Server también en modo mock ─────────────
+    tipo_producto_id: tipoId ?? null,
+    categoria_id: categoriaId,
+    categoria_genero: producto.categoria_genero ?? (categoriaId ? nombreCategoriaMock(categoriaId) : null),
   };
 }
 
@@ -1198,18 +1305,84 @@ function carritoActual() {
    Contrato: docs/BACKEND_CONTRACT.md §2.2 (tienda) y §2.3/§2.4 (admin)
    ══════════════════════════════════════════════════════════════════════════ */
 
+/** Texto recortado (tolera `null`/`undefined`). */
+function textoLimpio(valor) {
+  return String(valor ?? '').trim();
+}
+
+/** Entero positivo o `null` (para IDs de SQL Server). */
+function enteroPositivo(valor) {
+  const numero = Number(valor);
+  return Number.isInteger(numero) && numero > 0 ? numero : null;
+}
+
+/** `true` si el valor parece un ID numérico positivo. */
+function esIdNumerico(valor) {
+  return /^\d+$/.test(textoLimpio(valor)) && enteroPositivo(valor) != null;
+}
+
+/**
+ * Resuelve el NOMBRE real de `dbo.TipoProducto` a partir de su
+ * `tipo_producto_id`, usando las facetas ya cacheadas (`api.facetas`).
+ * Si aún no hay facetas, intenta `GET /api/facets` una vez (best-effort).
+ *
+ * @param {number|string|null} tipoId
+ * @returns {Promise<string>} nombre del tipo o '' si no se puede resolver
+ */
+async function nombreDeTipoProducto(tipoId) {
+  const id = enteroPositivo(tipoId);
+  if (!id) return '';
+  const buscar = () =>
+    (Array.isArray(api.facetas?.tipos) ? api.facetas.tipos : [])
+      .map((t) => (typeof t === 'string' ? { nombre: t } : t))
+      .find((t) => enteroPositivo(t?.tipo_producto_id ?? t?.id) === id);
+  let hallado = buscar();
+  if (!hallado) {
+    try {
+      api.facetas = await apiFetch('/api/facets');
+      hallado = buscar();
+    } catch (error) {
+      /* ignore: se filtra solo por ID */
+    }
+  }
+  return textoLimpio(hallado?.nombre);
+}
+
 /**
  * GET /api/catalog — `sp_buscar_productos` + `sp_facetas_catalogo`.
  * Mapea los filtros del frontend a los query params del backend.
+ *
+ * Separación IMPORTANTE (Fix 1):
+ *  · TIPO de producto (`dbo.TipoProducto`: Game Keys, Skins…) → `tipo_producto`
+ *    / `tipo_producto_id`, NUNCA `categoria`.
+ *  · CATEGORÍA (`dbo.Categoria`: Acción y Aventura, Tarjetas de Saldo…) →
+ *    `categoria` (nombre) o `categoria_id` (numérico).
  *
  * @param {object} [filters]
  * @returns {Promise<object[]>} Product[]
  */
 async function fetchCatalogApi(filters = {}) {
+  // ── Tipo de producto ────────────────────────────────────────────────────
+  const tipoCrudo = textoLimpio(filters.tipo_producto ?? filters.tipoProducto ?? filters.tipo);
+  let tipoId =
+    enteroPositivo(filters.tipo_producto_id ?? filters.tipoProductoId ?? filters.tipoId) ??
+    (esIdNumerico(tipoCrudo) ? enteroPositivo(tipoCrudo) : null);
+  const tipoNombre =
+    tipoCrudo && !esIdNumerico(tipoCrudo) ? tipoCrudo : await nombreDeTipoProducto(tipoId);
+
+  // ── Categoría (nunca un nombre de TipoProducto) ─────────────────────────
+  const categoriaCrudo = textoLimpio(filters.categoria);
+  const categoriaId =
+    enteroPositivo(filters.categoria_id ?? filters.categoriaId) ??
+    (esIdNumerico(categoriaCrudo) ? enteroPositivo(categoriaCrudo) : null);
+  const categoriaNombre = categoriaCrudo && !esIdNumerico(categoriaCrudo) ? categoriaCrudo : undefined;
+
   const params = {
     q: filters.q,
-    categoria: filters.categoria,
-    tipo_producto: filters.tipo || filters.tipoProducto,
+    categoria: categoriaNombre,
+    categoria_id: categoriaId ?? undefined,
+    tipo_producto: tipoNombre || undefined,
+    tipo_producto_id: tipoId ?? undefined,
     marca: filters.marca,
     plataforma: filters.plataforma,
     region: filters.region,
@@ -1221,7 +1394,12 @@ async function fetchCatalogApi(filters = {}) {
   const datos = await apiFetch('/api/catalog', { params });
   const productos = normalizarFilas(datos?.productos ?? datos?.filas ?? []);
   indexarCatalogo(productos);
-  if (datos?.facetas) api.facetas = datos.facetas;
+  // `GET /api/catalog` ya trae las facetas de `sp_facetas_catalogo`: se cachean
+  // para que los selects de Tipo/Categoría usen los IDs reales de SQL Server.
+  if (datos?.facetas) {
+    api.facetas = datos.facetas;
+    facetasCache = normalizarFacetas(datos.facetas);
+  }
   return productos;
 }
 
@@ -1266,32 +1444,120 @@ async function fetchProductDetailApi(id) {
 }
 
 /**
- * GET /api/facets — `sp_facetas_catalogo`.
- * Se normaliza a la forma del frontend (`marcas`, `plataformas`, `regiones`,
- * `precioMin`, `precioMax`) aceptando también la forma cruda del backend.
+ * Normaliza una lista de facetas a `[{ ...campos, nombre }]` (IDs reales de SQL
+ * Server incluidos). Acepta strings sueltos y filas crudas del backend.
  *
- * @returns {Promise<{marcas:string[],plataformas:string[],regiones:string[],precioMin:number,precioMax:number}>}
+ * @param {unknown} lista
+ * @param {string[]} [camposId] nombres alternativos del ID (p. ej. `tipo_producto_id`)
+ * @returns {object[]}
+ */
+function facetasEstructuradas(lista, camposId = []) {
+  const filas = [];
+  for (const item of Array.isArray(lista) ? lista : []) {
+    if (item == null) continue;
+    if (typeof item === 'string') {
+      const nombre = textoLimpio(item);
+      if (nombre) filas.push({ nombre });
+      continue;
+    }
+    if (typeof item !== 'object') continue;
+    const nombre = textoLimpio(item.nombre ?? item.codigo ?? item.descripcion);
+    if (!nombre) continue;
+    const fila = { ...item, nombre };
+    for (const campo of camposId) {
+      const id = enteroPositivo(item[campo] ?? item.id);
+      if (id) fila[campo] = id;
+    }
+    filas.push(fila);
+  }
+  return filas;
+}
+
+/** Nombres de una lista de facetas ya normalizada. */
+function nombresDeFaceta(lista) {
+  return facetasEstructuradas(lista)
+    .map((f) => f.nombre)
+    .filter(Boolean);
+}
+
+/**
+ * Construye el objeto `Facets` que consume la UI a partir de la respuesta cruda
+ * de `GET /api/facets` (o de `datos.facetas` de `GET /api/catalog`).
+ *
+ * Fix 1: se exponen AMBAS formas —
+ *  · `tipos` / `categorias`: filas reales con ID de SQL Server
+ *    (`{ tipo_producto_id, nombre, es_simulado, requiere_codigo }` y
+ *     `{ categoria_id, nombre }`), tal cual las devuelve `sp_facetas_catalogo`.
+ *  · `tiposNombres` / `categoriasNombres`: la lista de nombres, por compatibilidad.
+ *  · `marcas` (nombres, como antes) y `marcas_raw` (filas con `marca_id`).
+ *
+ * @param {object|null} datos
+ * @returns {object} Facets normalizadas
+ */
+function normalizarFacetas(datos) {
+  const bruto = datos && typeof datos === 'object' ? datos : {};
+
+  const tipos = facetasEstructuradas(bruto.tipos, ['tipo_producto_id']).map((t) => ({
+    ...t,
+    es_simulado: booleano(t.es_simulado),
+    requiere_codigo: booleano(t.requiere_codigo),
+  }));
+  const categorias = facetasEstructuradas(bruto.categorias, ['categoria_id']);
+  const marcasRaw = facetasEstructuradas(bruto.marcas, ['marca_id']);
+  const plataformasRaw = facetasEstructuradas(bruto.plataformas, ['plataforma_id']);
+  const regionesRaw = facetasEstructuradas(bruto.regiones, ['region_id']);
+
+  const marcas = [...new Set(marcasRaw.map((m) => m.nombre))].sort((a, b) => a.localeCompare(b, 'es'));
+  const plataformas = [...new Set(plataformasRaw.map((p) => p.nombre))].filter((p) => PLATFORMS.includes(p));
+  const regiones = [...new Set(regionesRaw.map((r) => r.nombre))].filter((r) => REGIONS.includes(r));
+
+  return {
+    // ── estructurado (IDs reales de SQL Server) ─────────────────────────
+    tipos,
+    categorias,
+    marcas_raw: marcasRaw,
+    plataformas_raw: plataformasRaw,
+    regiones_raw: regionesRaw,
+    // ── nombres (compatibilidad con la UI previa) ───────────────────────
+    tiposNombres: tipos.map((t) => t.nombre),
+    categoriasNombres: categorias.map((c) => c.nombre),
+    marcas,
+    plataformas: plataformas.length ? plataformas : [...PLATFORMS],
+    regiones: regiones.length ? regiones : [...REGIONS],
+    precioMin: crc(bruto.precio_min ?? bruto.precioMin),
+    precioMax: crc(bruto.precio_max ?? bruto.precioMax),
+    totalProductos: crc(bruto.total_productos ?? bruto.totalProductos),
+  };
+}
+
+/** Caché de facetas ya resueltas (evita repetir `GET /api/facets`). */
+let facetasCache = null;
+
+/**
+ * Devuelve las facetas ya cargadas (de `/api/catalog` o `/api/facets`) sin
+ * volver a pedirlas. `null` si todavía no se cargó ninguna.
+ *
+ * @returns {object|null}
+ */
+export function getCachedFacets() {
+  if (facetasCache) return facetasCache;
+  if (api.facetas) facetasCache = normalizarFacetas(api.facetas);
+  return facetasCache;
+}
+
+/**
+ * GET /api/facets — `sp_facetas_catalogo`.
+ * Se normaliza a la forma del frontend aceptando también la forma cruda del
+ * backend. Devuelve `tipos` y `categorias` con sus IDs reales (Fix 1).
+ *
+ * @returns {Promise<{tipos:object[],categorias:object[],marcas:string[],marcas_raw:object[],
+ *          plataformas:string[],regiones:string[],precioMin:number,precioMax:number}>}
  */
 async function fetchFacetsApi() {
   const datos = await apiFetch('/api/facets');
   api.facetas = datos;
-  const nombres = (lista) =>
-    (Array.isArray(lista) ? lista : [])
-      .map((item) => (typeof item === 'string' ? item : item?.nombre ?? item?.codigo ?? ''))
-      .filter(Boolean);
-  const marcas = nombres(datos?.marcas);
-  const plataformas = nombres(datos?.plataformas).filter((p) => PLATFORMS.includes(p));
-  const regiones = nombres(datos?.regiones).filter((r) => REGIONS.includes(r));
-  const tipos = nombres(datos?.tipos).filter((t) => CATEGORIES.includes(t));
-  return {
-    marcas,
-    plataformas: plataformas.length ? plataformas : [...PLATFORMS],
-    regiones: regiones.length ? regiones : [...REGIONS],
-    tipos,
-    categorias: nombres(datos?.categorias),
-    precioMin: crc(datos?.precio_min ?? datos?.precioMin),
-    precioMax: crc(datos?.precio_max ?? datos?.precioMax),
-  };
+  facetasCache = normalizarFacetas(datos);
+  return facetasCache;
 }
 
 /**
@@ -1372,23 +1638,73 @@ async function setShippingZoneApi(zoneId) {
 }
 
 /**
- * POST /api/checkout — `sp_confirmar_pedido` (OUTPUT).
- * Mapea el payload del frontend (`direccionId`, `metodoPago`, `zonaEnvio`) a los
- * parámetros del backend (`direccion_id`, `metodo_pago_id`, `zona_envio_id`).
+ * Resuelve un `zona_envio_id` entero positivo.
+ * Acepta el ID numérico, el código (`'DIGITAL'`/`'GAM'`/`'RESTO'`) o el nombre.
  *
- * @param {{direccionId?:string|number, metodoPago?:string|number, zonaEnvio?:string, codigoPromocion?:string}} payload
+ * @param {number|string|null|undefined} valor
+ * @returns {Promise<number|null>}
+ */
+async function zonaIdResuelta(valor) {
+  const directo = enteroPositivo(valor);
+  if (directo) return directo;
+  const texto = textoLimpio(valor);
+  if (!texto) return null;
+  return zonaIdDeCodigo(texto);
+}
+
+/**
+ * POST /api/checkout — `sp_confirmar_pedido` (OUTPUT).
+ *
+ * Fix 2: mapea el payload del frontend a los parámetros EXACTOS del backend —
+ * `direccion_id` (entero o `null`), `zona_envio_id` (entero resuelto desde el
+ * código), `tipo_entrega` (`'Digital'` | `'FisicoSimulado'`), `metodo_pago_id`
+ * (default 1) y `codigo_promocion`.
+ *
+ * @param {{direccion_id?:string|number|null, direccionId?:string|number|null,
+ *          tipo_entrega?:string, zona_envio_id?:string|number, zonaEnvio?:string,
+ *          metodo_pago_id?:number, metodoPagoId?:number, metodoPago?:string|number,
+ *          codigo_promocion?:string, codigoPromocion?:string, promo?:string}} payload
  * @returns {Promise<{pedidoId:string, estado:'Confirmado', total:number, detalle?:object}>}
  */
 async function confirmCheckoutApi(payload = {}) {
   exigirSesion();
-  const direccion = payload.direccionId == null ? null : Number(payload.direccionId);
-  const zonaId = payload.zonaEnvio ? await zonaIdDeCodigo(payload.zonaEnvio) : null;
-  const metodoPagoId = Number(payload.metodoPagoId ?? payload.metodoPago);
+
+  // ── Dirección: entero positivo o `null` (digital / sin dirección) ────────
+  const direccionCruda = payload.direccion_id ?? payload.direccionId;
+  const direccionId = enteroPositivo(direccionCruda);
+
+  // ── Zona: acepta zona_id numérico o código ('DIGITAL'/'GAM'/'RESTO') ─────
+  const zonaCruda = payload.zona_envio_id ?? payload.zonaEnvio ?? payload.zonaId ?? payload.zona;
+  const zonaId = await zonaIdResuelta(zonaCruda);
+
+  // ── Tipo de entrega: explícito o derivado de la zona resuelta ────────────
+  const tipoExplicito = textoLimpio(payload.tipo_entrega);
+  let esDigital;
+  if (tipoExplicito) {
+    esDigital = tipoExplicito.toLowerCase() === 'digital';
+  } else if (zonaId && Array.isArray(api.zonas) && api.zonas.length) {
+    const zona = api.zonas.find((z) => Number(z.zona_id ?? z.id) === zonaId);
+    const codigo = textoLimpio(zona?.codigo ?? zona?.id).toUpperCase();
+    esDigital = codigo ? codigo === 'DIGITAL' : crc(zona?.tarifa) === 0;
+  } else {
+    const codigoTexto = textoLimpio(zonaCruda).toUpperCase();
+    esDigital = !codigoTexto || codigoTexto === 'DIGITAL' || codigoTexto === '1';
+  }
+  const tipoEntrega = tipoExplicito || (esDigital ? 'Digital' : 'FisicoSimulado');
+
+  // ── Método de pago: entero, default 1 (SINPE Móvil) ──────────────────────
+  const metodoPagoId =
+    enteroPositivo(payload.metodo_pago_id ?? payload.metodoPagoId) ??
+    enteroPositivo(payload.metodoPago) ??
+    1;
+
   const cuerpo = {
-    direccion_id: Number.isFinite(direccion) && direccion > 0 ? direccion : undefined,
-    zona_envio_id: zonaId || undefined,
-    metodo_pago_id: Number.isFinite(metodoPagoId) && metodoPagoId > 0 ? metodoPagoId : undefined,
-    codigo_promocion: payload.codigoPromocion || payload.promo || undefined,
+    direccion_id: esDigital ? null : direccionId ?? null,
+    zona_envio_id: zonaId ?? null,
+    tipo_entrega: tipoEntrega,
+    metodo_pago_id: metodoPagoId,
+    codigo_promocion:
+      textoLimpio(payload.codigo_promocion ?? payload.codigoPromocion ?? payload.promo) || undefined,
   };
   const datos = await apiFetch('/api/checkout', { method: 'POST', body: cuerpo });
   return {
@@ -1423,9 +1739,15 @@ export function formatCRC(n) {
 /**
  * Busca productos con filtros (espejo de `sp_buscar_productos`).
  *
- * @param {{q?: string, categoria?: string, marca?: string, plataforma?: string,
- *          region?: string, precioMin?: number|string, precioMax?: number|string,
- *          soloOfertas?: boolean}} [filters]
+ * Fix 1 (modo mock): el TIPO se filtra por `tipo_producto_id` y/o por nombre
+ * sobre `producto.tipo` (o `producto.categoria`, que en el mock es el tipo);
+ * la CATEGORÍA se filtra por `categoria_id` y/o nombre sobre
+ * `producto.categoria_genero || producto.categoria`.
+ *
+ * @param {{q?: string, tipo?: string, tipo_producto?: string, tipo_producto_id?: number|string,
+ *          categoria?: string, categoria_id?: number|string, marca?: string,
+ *          plataforma?: string, region?: string, precioMin?: number|string,
+ *          precioMax?: number|string, soloOfertas?: boolean}} [filters]
  * @returns {Promise<object[]>} Product[]
  * @see sp_buscar_productos
  * @leptos `fetch_catalog(filters: CatalogFilters) -> Result<Vec<Product>, ServerFnError>`
@@ -1434,7 +1756,6 @@ export async function fetchCatalog(filters = {}) {
   if (api.apiMode) return fetchCatalogApi(filters);
   await delay();
   const q = normalizar(filters.q ?? '').trim();
-  const categoria = String(filters.categoria ?? '').trim();
   const marca = String(filters.marca ?? '').trim();
   const plataforma = String(filters.plataforma ?? '').trim();
   const region = String(filters.region ?? '').trim();
@@ -1442,10 +1763,59 @@ export async function fetchCatalog(filters = {}) {
   const precioMax = filters.precioMax === '' || filters.precioMax == null ? null : Number(filters.precioMax);
   const soloOfertas = Boolean(filters.soloOfertas);
 
+  /* ── Tipo de producto (`dbo.TipoProducto`) ── */
+  const tipoCrudo = textoLimpio(filters.tipo_producto ?? filters.tipoProducto ?? filters.tipo);
+  const tipoId =
+    enteroPositivo(filters.tipo_producto_id ?? filters.tipoProductoId ?? filters.tipoId) ??
+    (esIdNumerico(tipoCrudo) ? enteroPositivo(tipoCrudo) : null) ??
+    idTipoMock(tipoCrudo);
+  const tipoNombre = tipoId ? nombreTipoMock(tipoId) : tipoCrudo;
+  const tipoBuscado = normalizar(tipoNombre).trim();
+
+  /* ── Categoría (`dbo.Categoria`) ── */
+  const categoriaCrudo = textoLimpio(filters.categoria);
+  const categoriaId =
+    enteroPositivo(filters.categoria_id ?? filters.categoriaId) ??
+    (esIdNumerico(categoriaCrudo) ? enteroPositivo(categoriaCrudo) : null);
+  const categoriaNombre = categoriaId ? nombreCategoriaMock(categoriaId) : categoriaCrudo;
+  const categoriaBuscada = normalizar(categoriaNombre).trim();
+
+  /** Tipo del producto en el mock (campo `tipo`, con `categoria` como respaldo). */
+  const tipoDeProducto = (producto) => {
+    const crudo = textoLimpio(producto.tipo ?? producto.categoria);
+    const id = idTipoMock(crudo) ?? null;
+    return { nombre: normalizar(crudo).trim(), id };
+  };
+
+  /** Categoría real del producto (`categoria_genero`, o `categoria` como respaldo). */
+  const categoriaDeProducto = (producto) => {
+    const crudo = textoLimpio(producto.categoria_genero ?? producto.categoria);
+    const id = enteroPositivo(producto.categoria_id) ?? null;
+    return { nombre: normalizar(crudo).trim(), id };
+  };
+
   const resultado = [];
   for (const producto of db.productos) {
     if (soloOfertas && !producto.en_oferta) continue;
-    if (categoria && producto.categoria !== categoria) continue;
+
+    // Tipo: por ID si hay ID conocido; si no, por nombre (contra tipo o categoria).
+    if (tipoId || tipoBuscado) {
+      const t = tipoDeProducto(producto);
+      const coincide = tipoId
+        ? t.id === tipoId || (tipoBuscado && t.nombre === tipoBuscado)
+        : t.nombre === tipoBuscado;
+      if (!coincide) continue;
+    }
+
+    // Categoría: por ID si el mock lo trae; si no, por nombre contra categoria_genero.
+    if (categoriaId || categoriaBuscada) {
+      const c = categoriaDeProducto(producto);
+      const coincide = categoriaId
+        ? c.id === categoriaId || (categoriaBuscada && c.nombre === categoriaBuscada)
+        : c.nombre === categoriaBuscada;
+      if (!coincide) continue;
+    }
+
     if (marca && producto.marca !== marca) continue;
 
     // Plataforma y región deben corresponder a UNA MISMA variante.
@@ -1508,8 +1878,12 @@ export async function fetchProductDetail(id) {
 
 /**
  * Facetas reales para los selects de la vista lista (espejo de `sp_facetas_catalogo`).
+ * Devuelve `tipos` y `categorias` con los IDs reales (`tipo_producto_id`,
+ * `categoria_id`) además de los nombres, para separar Tipo de Categoría (Fix 1).
  *
- * @returns {Promise<{marcas: string[], plataformas: string[], regiones: string[], precioMin: number, precioMax: number}>}
+ * @returns {Promise<{tipos: object[], categorias: object[], marcas: string[],
+ *          marcas_raw: object[], plataformas: string[], regiones: string[],
+ *          precioMin: number, precioMax: number}>}
  * @see sp_facetas_catalogo
  * @leptos `fetch_facets() -> Result<Facets, ServerFnError>`
  */
@@ -1524,13 +1898,39 @@ export async function fetchFacets() {
     REGIONS.includes(r),
   );
   const precios = db.productos.flatMap((p) => p.variantes.map((v) => v.precio));
-  return {
+
+  // Tipos/categorías presentes en el catálogo mock, con sus IDs reales.
+  const tiposUsados = new Set(
+    db.productos.map((p) => enteroPositivo(p.tipo_producto_id) ?? idTipoMock(p.tipo ?? p.categoria)),
+  );
+  tiposUsados.delete(null);
+  const categoriasUsadas = new Set(db.productos.map((p) => enteroPositivo(p.categoria_id)));
+  categoriasUsadas.delete(null);
+
+  const tipos = MOCK_TIPOS.filter((t) => !tiposUsados.size || tiposUsados.has(t.tipo_producto_id)).map((t) => ({
+    ...t,
+  }));
+  const categorias = MOCK_CATEGORIAS.filter(
+    (c) => !categoriasUsadas.size || categoriasUsadas.has(c.categoria_id),
+  ).map((c) => ({ ...c }));
+
+  const facetas = {
+    tipos,
+    categorias,
+    tiposNombres: tipos.map((t) => t.nombre),
+    categoriasNombres: categorias.map((c) => c.nombre),
     marcas,
+    marcas_raw: marcas.map((nombre, i) => ({ marca_id: i + 1, nombre })),
     plataformas,
+    plataformas_raw: plataformas.map((nombre, i) => ({ plataforma_id: i + 1, nombre })),
     regiones,
+    regiones_raw: regiones.map((nombre, i) => ({ region_id: i + 1, nombre })),
     precioMin: precios.length ? Math.min(...precios) : 0,
     precioMax: precios.length ? Math.max(...precios) : 0,
+    totalProductos: db.productos.length,
   };
+  facetasCache = facetas;
+  return facetas;
 }
 
 /**
@@ -1725,11 +2125,25 @@ export async function confirmCheckout(payload = {}) {
   const carrito = construirCarrito(persistido);
   const errores = [];
 
-  if (payload.direccionId && !DIRECCIONES_MOCK.some((d) => d.id === payload.direccionId)) {
-    errores.push('La dirección seleccionada no pertenece al cliente.');
+  // ── Fix 2: dirección y tipo de entrega igual que en modo API ─────────────
+  const direccionCruda = payload.direccion_id ?? payload.direccionId;
+  const direccionId = enteroPositivo(direccionCruda) ? enteroPositivo(direccionCruda) : textoLimpio(direccionCruda);
+  const zonaPedido = textoLimpio(payload.zonaEnvio ?? payload.zona_envio) || carrito.zona;
+  const tipoEntrega =
+    textoLimpio(payload.tipo_entrega) || (zonaPedido === 'DIGITAL' ? 'Digital' : 'FisicoSimulado');
+  const esFisico = tipoEntrega.toLowerCase() !== 'digital';
+
+  if (esFisico) {
+    const activas = direccionesDeMock().filter((d) => d.activo !== false);
+    const hallada = activas.find(
+      (d) => String(d.direccion_id) === String(direccionId) || String(d.id) === String(direccionId),
+    );
+    if (direccionId && !hallada) errores.push('La dirección seleccionada no pertenece al cliente.');
+    if (!direccionId) errores.push('Seleccioná una dirección de entrega para el envío físico.');
   }
-  if (!payload.direccionId) errores.push('Seleccioná una dirección de entrega.');
-  if (!PAYMENT_METHODS.includes(payload.metodoPago)) errores.push('Método de pago no soportado.');
+  if (payload.metodoPago && !PAYMENT_METHODS.includes(payload.metodoPago)) {
+    errores.push('Método de pago no soportado.');
+  }
   if (payload.zonaEnvio && !zonaValida(payload.zonaEnvio)) errores.push('Zona de envío inválida.');
   if (carrito.lineas.length === 0) errores.push('El carrito está vacío.');
 
@@ -1754,17 +2168,21 @@ export async function confirmCheckout(payload = {}) {
     hallado.producto.stock = hallado.producto.variantes[0]?.stock ?? hallado.producto.stock;
   }
 
-  const zona = payload.zonaEnvio || carrito.zona;
+  const zona = zonaValida(zonaPedido) ? zonaPedido : carrito.zona;
   const pedidoId = `VX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${1000 + Math.floor(Math.random() * 9000)}`;
   const total = Math.max(0, carrito.subtotal - carrito.descuento + (carrito.lineas.length ? (ZONAS_ENVIO.find((z) => z.id === zona)?.tarifa ?? 0) : 0));
+  const zonaFila = ZONAS_ENVIO.find((z) => z.id === zona);
   db.pedidos.push({
     pedidoId,
     lineas: clone(carrito.lineas),
     total,
     estado: 'Confirmado',
     metodoPago: payload.metodoPago,
-    direccionId: payload.direccionId,
+    direccionId: esFisico ? direccionId : null,
+    direccion_id: esFisico ? enteroPositivo(direccionId) : null,
+    tipo_entrega: tipoEntrega,
     zona,
+    zona_envio_id: zonaFila ? ZONAS_ENVIO.findIndex((z) => z.id === zonaFila.id) + 1 : null,
     creado: new Date().toISOString(),
   });
 
@@ -2381,18 +2799,18 @@ export async function getOrderPrintUrl(id) {
   const html = `<!DOCTYPE html><html lang="es-CR"><head><meta charset="utf-8">
 <title>Comprobante ${escaparHtml(clave)} · VÓRTEX</title>
 <style>
-  body{font-family:Georgia,serif;background:#F1E4CD;color:#0038A8;margin:0;padding:32px}
-  .hoja{max-width:720px;margin:0 auto;background:#F7EFE0;border:2px solid #0038A8;padding:28px}
+  body{font-family:Georgia,serif;background:#FFFFFF;color:#0A0E1A;margin:0;padding:32px}
+  .hoja{max-width:720px;margin:0 auto;background:#FFFFFF;border:2px solid #0A0E1A;padding:28px}
   h1{font-family:'Oswald',sans-serif;font-size:22px;letter-spacing:.06em;margin:0 0 4px}
   .mono{font-family:ui-monospace,monospace;font-size:12px;letter-spacing:.08em}
   table{width:100%;border-collapse:collapse;margin-top:18px}
-  th,td{border-bottom:1px solid rgba(0,56,168,.25);padding:7px 8px;text-align:left;font-size:13px}
+  th,td{border-bottom:1px solid rgba(10,14,26,.25);padding:7px 8px;text-align:left;font-size:13px}
   th{font-family:ui-monospace,monospace;font-size:11px;text-transform:uppercase;letter-spacing:.1em}
   td.n,th.n{text-align:right;font-family:ui-monospace,monospace}
   .tot{margin-top:16px;text-align:right;font-family:ui-monospace,monospace;font-size:15px}
   button{margin-top:20px;font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.08em;
-    background:#0038A8;color:#fff;border:0;border-radius:999px;padding:10px 22px;cursor:pointer}
-  @media print{body{background:#fff;padding:0}.hoja{border:0;background:#fff}button{display:none}}
+    background:#0A0E1A;color:#FFFFFF;border:0;border-radius:999px;padding:10px 22px;cursor:pointer}
+  @media print{body{background:#FFFFFF;padding:0}.hoja{border:0;background:#FFFFFF}button{display:none}}
 </style></head><body><div class="hoja">
 <p class="mono">VÓRTEX · TIENDA DE CLAVES DIGITALES · ₡ CRC</p>
 <h1>Comprobante de pedido</h1>

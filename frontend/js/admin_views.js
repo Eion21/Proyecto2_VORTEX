@@ -2,7 +2,8 @@
    VÓRTEX — admin_views.js (Fase 2 · fe-adapter-views)
    Panel Administrativo: 8 pestañas + gráficos SVG puros (R4 / R9).
    Contrato: docs/BACKEND_CONTRACT.md §2.3, §2.4, §3.2, §3.3.
-   Estética editorial risograph: #F1E4CD / #F7EFE0 / #0038A8 / #C83E2B.
+   Estética Arcade / Item Shop: superficies #111A2E / #17233D, acento cyan
+   #00E5FF, alerta magenta #FF2D7A, ticket #FFD84D sobre texto #F2F5FF.
    Moneda: SOLO ₡ CRC (jamás otra divisa). Errores REALES del backend en .vx-alert.is-error.
    ══════════════════════════════════════════════════════════════════════════ */
 
@@ -41,8 +42,18 @@ const ESTADOS_PEDIDO = ['Pendiente', 'Confirmado', 'En preparacion', 'Enviado', 
 const ESTADOS_NUEVOS = ['En preparacion', 'Enviado', 'Entregado', 'Cancelado'];
 const TIPOS_MOVIMIENTO = ['Entrada', 'Salida', 'Ajuste', 'Devolucion'];
 
-const COBALT = '#0038A8';
-const SIGNAL = '#C83E2B';
+/* ── Paleta Arcade / Item Shop (solo gráficos SVG puros) ─────────────────── */
+const VX_CHART_BG = '#111A2E'; // fondo de la tarjeta del gráfico
+const VX_SURFACE = '#17233D'; // superficie alterna (p. ej. estado Pendiente)
+const VX_CYAN = '#00E5FF'; // barras R4 · variación positiva R9
+const VX_ON_CYAN = '#04121A'; // texto sobre cyan (contraste alto)
+const VX_MAGENTA = '#FF2D7A'; // variación negativa R9 · estado Cancelado
+const VX_YELLOW = '#FFD84D'; // acento de ticket promedio
+const VX_ON_YELLOW = '#0A0E1A'; // texto sobre amarillo
+const VX_TEXT = '#F2F5FF'; // etiquetas principales y valores
+const VX_MUTED = '#8C97AD'; // ejes y subetiquetas
+const VX_GRID = '#2B3A5C'; // rejilla horizontal y eje cero
+const VX_BAR_EDGE = '#000000'; // borde de las barras
 
 const TABS = [
   { id: 'resumen', label: 'Resumen & Alertas' },
@@ -1424,8 +1435,12 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
     }
   }
 
-  /** Gráfico de barras SVG puro, responsivo (viewBox), labels ≥11px, tooltips <title>. */
-  function svgBarras({ titulo, etiquetas, etiquetas2 = [], valores, colores, formatoValor, formatoTooltip, formatoEje }) {
+  /**
+   * Gráfico de barras SVG puro, responsivo (viewBox), labels ≥11px, tooltips
+   * `<title>`. Paleta Arcade / Item Shop: rejilla `#2B3A5C`, ejes `#8C97AD`,
+   * valores `#F2F5FF` y barras con borde negro de 1px sobre `#111A2E`.
+   */
+  function svgBarras({ titulo, leyenda = [], etiquetas, etiquetas2 = [], colorEtiquetas2, valores, colores, textoColores, formatoValor, formatoTooltip, formatoEje }) {
     const n = valores.length;
     if (!n) return '';
     const W = 920; const H = 380;
@@ -1441,6 +1456,27 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
     const fmtValor = formatoValor || ((v) => String(v));
     const fmtTip = formatoTooltip || ((v, i) => `${etiquetas[i]}: ${fmtValor(v)}`);
     const fmtEje = formatoEje || abreviar;
+    const colorSub = colorEtiquetas2 || VX_MUTED;
+
+    /* Texto legible sobre un relleno de la paleta: cyan → #04121A,
+       amarillo → #0A0E1A, magenta → #FFFFFF, oscuro → #F2F5FF. */
+    const sobreRelleno = (fondo) => {
+      const hex = String(fondo || '').toUpperCase();
+      if (hex === VX_CYAN) return VX_ON_CYAN;
+      if (hex === VX_YELLOW) return VX_ON_YELLOW;
+      if (hex === VX_MAGENTA) return '#FFFFFF';
+      return VX_TEXT;
+    };
+
+    // leyenda (chips con el color de la serie y contraste correcto garantizado)
+    const leyendaHtml = leyenda.length
+      ? `<div class="vx-chart-legend" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;">${leyenda
+          .map(
+            (item) =>
+              `<span class="vx-chart-legend-item" style="display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:999px;border:1px solid ${VX_BAR_EDGE};background:${item.color};color:${sobreRelleno(item.color)};font-size:11px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">${esc(item.label)}</span>`,
+          )
+          .join('')}</div>`
+      : '';
 
     let marcas = '';
     // ticks del eje Y (4 divisiones, legibles ≥11px)
@@ -1448,39 +1484,46 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
       const valor = min + (span * t) / 4;
       const y = yDe(valor);
       marcas += `
-        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${COBALT}" stroke-opacity="0.10" stroke-width="1"/>
-        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" font-size="11" fill="${COBALT}" fill-opacity="0.65" text-anchor="end">${esc(fmtEje(valor))}</text>`;
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${VX_GRID}" stroke-width="1"/>
+        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" font-size="11" fill="${VX_MUTED}" text-anchor="end">${esc(fmtEje(valor))}</text>`;
     }
     // línea base (cero)
-    marcas += `<line x1="${padL}" y1="${yCero.toFixed(1)}" x2="${W - padR}" y2="${yCero.toFixed(1)}" stroke="${COBALT}" stroke-opacity="0.45" stroke-width="1.5"/>`;
+    marcas += `<line x1="${padL}" y1="${yCero.toFixed(1)}" x2="${W - padR}" y2="${yCero.toFixed(1)}" stroke="${VX_GRID}" stroke-width="2"/>`;
 
     const barras = valores.map((v, i) => {
       const x = padL + i * slot + (slot - ancho) / 2;
-      const color = (colores && colores[i]) || COBALT;
+      const color = (colores && colores[i]) || VX_CYAN;
       const positivo = v >= 0;
       const y = positivo ? yDe(v) : yCero;
       const h = Math.max(Math.abs(yDe(v) - yCero), 1.5);
       const ly = positivo ? y - 7 : y + h + 15;
+      // las etiquetas NUNCA usan el color de la barra: siempre `VX_TEXT` sobre
+      // el fondo oscuro de la tarjeta (contraste alto y legible a 12px)
+      const colorTexto = (textoColores && textoColores[i]) || VX_TEXT;
       return `
         <g>
           <title>${esc(fmtTip(v, i))}</title>
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${ancho.toFixed(1)}" height="${h.toFixed(1)}" fill="${color}" rx="1"/>
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${ancho.toFixed(1)}" height="${h.toFixed(1)}" fill="${color}" stroke="${VX_BAR_EDGE}" stroke-width="1" rx="2"/>
         </g>
-        <text x="${(x + ancho / 2).toFixed(1)}" y="${ly.toFixed(1)}" font-size="12" fill="${positivo ? COBALT : SIGNAL}" text-anchor="middle" font-weight="600">${esc(fmtValor(v))}</text>
-        <text x="${(x + ancho / 2).toFixed(1)}" y="${(padT + plotH + 22).toFixed(1)}" font-size="12" fill="${COBALT}" text-anchor="middle" font-weight="600">${esc(etiquetas[i] ?? '')}</text>
-        ${(etiquetas2[i] ?? '') !== '' ? `<text x="${(x + ancho / 2).toFixed(1)}" y="${(padT + plotH + 42).toFixed(1)}" font-size="11" fill="${COBALT}" fill-opacity="0.75" text-anchor="middle">${esc(etiquetas2[i])}</text>` : ''}`;
+        <text x="${(x + ancho / 2).toFixed(1)}" y="${ly.toFixed(1)}" font-size="12" fill="${colorTexto}" text-anchor="middle" font-weight="600">${esc(fmtValor(v))}</text>
+        <text x="${(x + ancho / 2).toFixed(1)}" y="${(padT + plotH + 22).toFixed(1)}" font-size="12" fill="${VX_TEXT}" text-anchor="middle" font-weight="600">${esc(etiquetas[i] ?? '')}</text>
+        ${(etiquetas2[i] ?? '') !== '' ? `<text x="${(x + ancho / 2).toFixed(1)}" y="${(padT + plotH + 42).toFixed(1)}" font-size="11" fill="${colorSub}" fill-opacity="0.95" text-anchor="middle" font-weight="600">${esc(etiquetas2[i])}</text>` : ''}`;
     }).join('');
 
     return `
-      <div class="vx-chart-card">
-        <h3>${esc(titulo)}</h3>
-        <svg class="vx-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}" preserveAspectRatio="xMidYMid meet">
+      <div class="vx-chart-card" style="background:${VX_CHART_BG};border:1px solid ${VX_GRID};border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,0.35);padding:16px;">
+        <h3 style="color:${VX_TEXT};text-transform:uppercase;letter-spacing:0.06em;font-size:14px;margin:0 0 10px;">${esc(titulo)}</h3>
+        ${leyendaHtml}
+        <svg class="vx-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}" preserveAspectRatio="xMidYMid meet" style="background:${VX_SURFACE};border:1px solid ${VX_GRID};border-radius:6px;display:block;width:100%;height:auto;max-height:320px;">
           ${marcas}${barras}
         </svg>
       </div>`;
   }
 
-  /** Gráfico R4: ventas por mes (barras cobalt) + etiquetas de ticket promedio. */
+  /**
+   * Gráfico R4: ventas por mes (barras cyan `#00E5FF` con borde negro) +
+   * etiquetas de ticket promedio en amarillo `#FFD84D`.
+   */
   function graficoR4(datos) {
     const columnas = datos?.columnas || [];
     const filas = Array.isArray(datos?.filas) ? datos.filas : [];
@@ -1494,10 +1537,15 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
     const tickets = filas.map((f) => (colTicket && asNum(f[colTicket]) != null ? abreviar(f[colTicket]) : ''));
     return svgBarras({
       titulo: `R4 · Evolución mensual de ventas${colTicket ? ' (etiqueta inferior: ticket promedio)' : ''}`,
+      leyenda: [
+        { label: 'Ventas', color: VX_CYAN },
+        ...(colTicket ? [{ label: 'Ticket promedio', color: VX_YELLOW }] : []),
+      ],
       etiquetas,
       etiquetas2: tickets,
       valores,
-      colores: valores.map(() => COBALT),
+      colores: valores.map(() => VX_CYAN),
+      colorEtiquetas2: VX_YELLOW,
       formatoValor: (v) => abreviar(v),
       formatoTooltip: (v, i) => {
         const fila = filas[i];
@@ -1510,7 +1558,10 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
     });
   }
 
-  /** Gráfico R9: variación porcentual mensual (+ cobalt / − signal) + ventas. */
+  /**
+   * Gráfico R9: variación porcentual mensual — positiva cyan `#00E5FF`,
+   * negativa magenta `#FF2D7A`, ambas con borde negro.
+   */
   function graficoR9(datos) {
     const columnas = datos?.columnas || [];
     const filas = Array.isArray(datos?.filas) ? datos.filas : [];
@@ -1522,11 +1573,15 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
     if (!colVar) return '';
     const etiquetas = filas.map((f) => etiquetaMes(f[colMes]));
     const variaciones = filas.map((f) => asNum(f[colVar]) ?? 0);
-    const colores = variaciones.map((v) => (v >= 0 ? COBALT : SIGNAL));
+    const colores = variaciones.map((v) => (v >= 0 ? VX_CYAN : VX_MAGENTA));
     const ventas2 = filas.map((f) => (colVentas && asNum(f[colVentas]) != null ? abreviar(f[colVentas]) : ''));
     const colVarAbs = buscarCol(columnas, /variacion_abs|variacion_absoluta|diferencia/);
     return svgBarras({
       titulo: `R9 · Variación porcentual mensual${colVentas ? ' (etiqueta inferior: ventas del mes)' : ''}`,
+      leyenda: [
+        { label: 'Variación positiva', color: VX_CYAN },
+        { label: 'Variación negativa', color: VX_MAGENTA },
+      ],
       etiquetas,
       etiquetas2: ventas2,
       valores: variaciones,
@@ -1583,7 +1638,7 @@ export async function mountAdminView(container, { onNavigate, showToast } = {}) 
         </div>
         <div class="vx-card">
           <h3>Gráficos SVG puros</h3>
-          <p class="vx-sub">R4 y R9 generan gráficos de barras sin librerías: cobalt para positivos, signal para negativos, tooltips nativos.</p>
+          <p class="vx-sub">R4 y R9 generan gráficos de barras sin librerías: cyan #00E5FF para positivos, magenta #FF2D7A para negativos, tooltips nativos.</p>
           <div data-graficos></div>
         </div>
       </div>

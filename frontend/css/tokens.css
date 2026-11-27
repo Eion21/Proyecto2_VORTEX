@@ -1,34 +1,57 @@
 /* ═══════════════════════════════════════════════════════════════
    VÓRTEX — tokens.css (W1 Shell/CSS)
-   Estética risograph editorial: cobalto sobre papel crema cálido.
+   Estética Arcade / Item Shop: navy profundo + cian neón, magenta
+   de alerta y amarillo de descuento, sombras duras negras.
    §1.1 tokens de color · §1.2 semitonos · §1.3 tipografía · §2.1 escala
    ═══════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ── Paleta estricta crema / cobalto (spec §1.1) ── */
-  --paper: #F1E4CD;            /* fondo principal, paredes 3D, niebla WebGL */
-  --wall: #F1E4CD;
-  --page: #F7EFE0;             /* ficha, lista, superficies elevadas */
-  --floor: #E5D3B3;            /* piso 3D y bandas secundarias */
-  --cobalt: #0038A8;           /* hero, footer, tipografía, botones primarios */
-  --ink: #0038A8;
-  --cobalt-deep: #00267A;      /* hover cobalto / máximo contraste */
-  --cobalt-60: rgba(0, 56, 168, 0.62);  /* textos secundarios */
-  --cobalt-35: rgba(0, 56, 168, 0.35);  /* bordes chips, inputs, divisores */
-  --cobalt-15: rgba(0, 56, 168, 0.15);  /* líneas decorativas de circuito */
-  --chip-on: #0038A8;          /* chip seleccionado (texto #F7EFE0) */
-  --drawer: #EADCC3;           /* panel lateral del carrito */
-  --signal: #C83E2B;           /* stock crítico, errores, descuentos */
-  --white: #FFFFFF;            /* texto sobre bloques cobalto */
-  --band: #E8DAC0;             /* banda de relacionados (contrato §1) */
+  /* ── Paleta Arcade / Item Shop (spec §1.1) ── */
+  --bg: #0A0E1A;               /* fondo principal, paredes 3D, niebla WebGL */
+  --wall: #0A0E1A;
+  --surface: #111A2E;          /* ficha, lista, superficies elevadas */
+  --page: #111A2E;
+  --surface-2: #17233D;        /* superficies secundarias */
+  --drawer: #17233D;           /* panel lateral del carrito */
+  --floor: #0C1222;            /* piso 3D */
+  --band: #111A2E;             /* banda de relacionados (contrato §1) */
+  --line: #2B3A5C;             /* bordes, chips, inputs, divisores */
+  --border: #2B3A5C;
+  --ink: #F2F5FF;              /* texto principal */
+  --muted: #8C97AD;            /* textos secundarios */
+  --ink-60: #8C97AD;
+  --ink-35: rgba(140, 151, 173, 0.35);
+  --ink-15: rgba(43, 58, 92, 0.55);     /* líneas decorativas de circuito */
+  --cyan: #00E5FF;             /* hero, enlaces, botones primarios */
+  --on-cyan: #04121A;          /* texto obligatorio sobre --cyan */
+  --magenta: #FF2D7A;          /* errores, alertas, badge carrito, peligro */
+  --on-magenta: #FFFFFF;
+  --yellow: #FFD84D;           /* descuentos, stock bajo, focus ring */
+  --on-yellow: #0A0E1A;
+  --white: #F2F5FF;            /* texto sobre bloques oscuros */
+  --hard: 4px 4px 0 #000;      /* sombra dura grande */
+  --hard-sm: 3px 3px 0 #000;   /* sombra dura pequeña */
+
+  /* ── Alias de compatibilidad (selectores legacy sin romper contraste) ── */
+  --paper: var(--bg);
+  --cobalt: var(--cyan);
+  --cobalt-deep: #33ECFF;      /* hover cian */
+  --cobalt-60: var(--muted);
+  --cobalt-35: var(--line);
+  --cobalt-15: var(--ink-15);
+  --chip-on: var(--cyan);
+  --signal: var(--magenta);
 
   /* ── Trama de semitonos (spec §1.2) ── */
-  --halftone: radial-gradient(circle, rgba(0, 56, 168, 0.22) 1.1px, transparent 1.1px);
+  --halftone: radial-gradient(circle, rgba(0, 229, 255, 0.14) 1.1px, transparent 1.1px);
 
   /* ── Tipografía (Google Fonts, display=swap en el <head>) ── */
-  --font-display: "Oswald", "Arial Narrow", "Helvetica Neue", sans-serif;
-  --font-body: "Newsreader", Georgia, "Times New Roman", serif;
-  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --ui: "Chakra Petch", system-ui, sans-serif;
+  --mono: "DM Mono", ui-monospace, Menlo, Consolas, monospace;
+  --font-display: var(--display);
+  --font-body: var(--ui);
+  --font-mono: var(--mono);
 
   /* ── Escala (spec §2.1) ──
      --u: galería y nav en escritorio (1440×900 de referencia)
@@ -52,7 +75,7 @@
 }
 
 /* Trama utilitaria de semitonos: hover de tarjetas, separadores,
-   transiciones cobalto → papel. */
+   transiciones surface → bg. */
 .halftone-bg {
   background-image: var(--halftone);
   background-size: 6px 6px;

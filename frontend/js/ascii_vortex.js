@@ -17,10 +17,28 @@ const FONT_CELL = '500 13px "DM Mono", ui-monospace, monospace';
 const FONT_LABEL = '500 11px "DM Mono", ui-monospace, monospace';
 const FONT_TICK = '500 13px "DM Mono", ui-monospace, monospace';
 
-const COBALT = '#0038A8';
-const PAPER = '#F1E4CD';
-const DEEP = '#00267A';
-const CREAM = '#F7EFE0';
+const BG = '#0A0E1A';          // fondo del canvas
+const CYAN = '#00E5FF';        // espiral ASCII principal
+const LINE = '#2B3A5C';        // tinta del borde exterior (fade del CYAN)
+const YELLOW = '#FFD84D';      // acento arcade (nodos / shockwave / borde de etiquetas)
+const MAGENTA = '#FF2D7A';     // hover: remolino + glifos de clave
+const INK = '#0A0E1A';         // texto sobre amarillo
+const PANEL = '#111A2E';       // fondo del tooltip
+const TEXT = '#F2F5FF';        // texto del tooltip
+const NODE_STROKE = '#000000'; // borde/sombra dura de los nodos
+
+// mezcla CYAN→LINE cuantizada en 4 tonos (degradado hacia el borde exterior)
+const SPIRAL_TONES = (() => {
+  const hx = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const a = hx(CYAN);
+  const b = hx(LINE);
+  return [0, 1 / 3, 2 / 3, 1].map((t) => {
+    const r = Math.round(a[0] + (b[0] - a[0]) * t);
+    const g = Math.round(a[1] + (b[1] - a[1]) * t);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+    return 'rgb(' + r + ',' + g + ',' + bl + ')';
+  });
+})();
 
 const HOVER_R = 130;
 const HOVER_R2 = HOVER_R * HOVER_R;
@@ -53,8 +71,8 @@ export function initAsciiVortex(canvas, {
   let dpr = 1, W = 0, H = 0;
   let cols = 0, rows = 0, cx = 0, cy = 0, maxR = 0;
   let cells = [];
-  let buckets = [];      // 11 arrays (densidad base 0..10) para agrupar estilos
-  let deepCells = [];    // celdas del ícono llave/portal central (#00267A)
+  let buckets = [];      // 11×4 arrays (densidad 0..10 × tono CYAN→LINE) para agrupar estilos
+  let deepCells = [];    // celdas del ícono llave/portal central (CYAN/YELLOW)
   let nodePts = [];
   let live = [];         // celdas con física/decay activa
   let hoverX = -1e5, hoverY = -1e5, hoverOn = false;
@@ -99,7 +117,7 @@ export function initAsciiVortex(canvas, {
     // radio del vórtice ≈ 0.48·min(w,h)·1.35; acotado para no llenar todo el ancho
     maxR = Math.min(Math.min(W, H) * 0.648, cx * 1.06, cy * 1.35);
     cells = [];
-    buckets = Array.from({ length: 11 }, () => []);
+    buckets = Array.from({ length: 11 }, () => Array.from({ length: 4 }, () => []));
     deepCells = [];
 
     const ARMS = 3;
@@ -151,13 +169,15 @@ export function initAsciiVortex(canvas, {
           }
         }
 
+        // cuantización CYAN→LINE según radio (el borde exterior se apaga hacia LINE)
+        const edgeT = Math.max(0, Math.min(1, (r / maxR - 0.55) / 0.40));
         const cell = {
-          x, y, dx, dy, d,
+          x, y, dx, dy, d, cq: Math.round(edgeT * 3),
           b: Math.max(0, Math.min(10, Math.round(d * 10))),
           ox: 0, oy: 0, vx: 0, vy: 0, ht: 0, frag: null, on: false, ring: false,
         };
         cells.push(cell);
-        buckets[cell.b].push(cell);
+        buckets[cell.b][cell.cq].push(cell);
       }
     }
     // ícono central en tinta deep
@@ -285,10 +305,10 @@ export function initAsciiVortex(canvas, {
   // ------------------------------------------------------------------ dibujo
 
   function drawInverted(c, px, py, wv, glyph) {
-    ctx.fillStyle = COBALT;
+    ctx.fillStyle = CYAN;
     ctx.globalAlpha = Math.min(1, 0.25 + wv * 0.9);
     ctx.fillRect(px - CELL_W / 2 - 0.5, py - CELL_H / 2 - 0.5, CELL_W + 1, CELL_H + 1);
-    ctx.fillStyle = CREAM;
+    ctx.fillStyle = YELLOW;
     ctx.globalAlpha = Math.min(1, 0.35 + wv * 0.75);
     ctx.font = FONT_CELL;
     ctx.fillText(glyph || RAMP[Math.max(1, 10 - c.b)], px, py);
@@ -296,30 +316,32 @@ export function initAsciiVortex(canvas, {
 
   function draw(now) {
     if (!cells.length) return;
-    ctx.fillStyle = PAPER;
+    ctx.fillStyle = BG;
     ctx.fillRect(0, 0, cols * CELL_W, rows * CELL_H);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // pase base agrupado por bucket (un fillText por celda, estilo fijo por grupo)
+    // pase base agrupado por bucket×tono (un fillText por celda, estilo fijo por grupo)
     for (let b = 1; b <= 10; b++) {
-      const arr = buckets[b];
-      if (!arr.length) continue;
-      ctx.globalAlpha = 0.10 + 0.095 * b;
-      ctx.fillStyle = COBALT;
-      ctx.font = FONT_CELL;
-      for (const c of arr) {
-        const px = c.x + c.ox, py = c.y + c.oy;
-        const wv = waveAt(px, py, now);
-        if (wv > 0.02) { drawInverted(c, px, py, wv); continue; }
-        if (c.frag) continue; // los fragmentos se pintan en su propio pase
-        const gi = c.ht > 0.03 ? Math.min(10, b + Math.round(c.ht * 3.5)) : b; // + peso
-        ctx.fillText(RAMP[gi], px, py);
+      for (let q = 0; q < 4; q++) {
+        const arr = buckets[b][q];
+        if (!arr.length) continue;
+        ctx.globalAlpha = 0.10 + 0.095 * b;
+        ctx.fillStyle = SPIRAL_TONES[q];
+        ctx.font = FONT_CELL;
+        for (const c of arr) {
+          const px = c.x + c.ox, py = c.y + c.oy;
+          const wv = waveAt(px, py, now);
+          if (wv > 0.02) { drawInverted(c, px, py, wv); continue; }
+          if (c.on) continue; // celdas activas de hover: pase magenta propio
+          const gi = c.ht > 0.03 ? Math.min(10, b + Math.round(c.ht * 3.5)) : b; // + peso
+          ctx.fillText(RAMP[gi], px, py);
+        }
       }
     }
 
-    // pase de celdas activas: fragmentos de clave y celdas vacías "encendidas"
-    ctx.fillStyle = COBALT;
+    // pase de celdas activas en MAGENTA: remolino, glifos de clave y vacías encendidas
+    ctx.fillStyle = MAGENTA;
     ctx.globalAlpha = 0.95;
     let curLen = 0, curFont = '';
     for (const c of live) {
@@ -333,38 +355,50 @@ export function initAsciiVortex(canvas, {
           ctx.font = curFont;
         }
         ctx.fillText(c.frag, px, py);
-      } else if (c.b === 0 && c.ht > 0.04) {
+      } else if (c.b === 0) {
+        if (c.ht > 0.04) {
+          if (curFont !== FONT_CELL) { ctx.font = FONT_CELL; curFont = FONT_CELL; }
+          ctx.globalAlpha = Math.min(1, 0.25 + c.ht * 0.7);
+          ctx.fillText(RAMP[Math.min(10, 1 + Math.round(c.ht * 5))], px, py);
+          ctx.globalAlpha = 0.95;
+        }
+      } else {
         if (curFont !== FONT_CELL) { ctx.font = FONT_CELL; curFont = FONT_CELL; }
-        ctx.globalAlpha = Math.min(1, 0.25 + c.ht * 0.7);
-        ctx.fillText(RAMP[Math.min(10, 1 + Math.round(c.ht * 5))], px, py);
+        const gi = Math.min(10, c.b + Math.round(c.ht * 3.5));
+        ctx.globalAlpha = Math.min(1, 0.55 + c.ht * 0.45);
+        ctx.fillText(RAMP[gi], px, py);
         ctx.globalAlpha = 0.95;
       }
     }
 
-    // ícono llave/portal central en tinta deep
-    ctx.fillStyle = DEEP;
+    // ícono llave/portal central: anillo CYAN + llave TEXT (blanco) sobre BG
     ctx.globalAlpha = 0.96;
     ctx.font = FONT_CELL;
     for (const c of deepCells) {
       const px = c.x + c.ox, py = c.y + c.oy;
       const wv = waveAt(px, py, now);
       if (wv > 0.02) { drawInverted(c, px, py, wv, c.ring ? '@' : '#'); continue; }
+      ctx.fillStyle = c.ring ? CYAN : TEXT;
       ctx.fillText(c.ring ? '@' : '#', px, py);
     }
 
-    // micro-etiquetas de nodos (DM Mono, ≥11px) con halo de papel
+    // micro-etiquetas de nodos: fondo PANEL, borde 2px YELLOW, texto YELLOW,
+    // marcador ✦ en YELLOW y sombra dura #000 desplazada 3px abajo/derecha
     ctx.globalAlpha = 1;
     for (const n of nodePts) {
       ctx.font = FONT_TICK;
-      ctx.fillStyle = COBALT;
+      ctx.fillStyle = YELLOW;
       ctx.fillText('✦', n.x, n.y);
       ctx.font = FONT_LABEL;
       const ly = n.y + (n.ly || 0);
-      ctx.fillStyle = PAPER;
-      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = NODE_STROKE; // sombra dura (offset +3px en ambos ejes)
+      ctx.fillRect(n.lx - 2 + 3, ly - 8 + 3, n.lw + 4, 16);
+      ctx.fillStyle = PANEL;
       ctx.fillRect(n.lx - 2, ly - 8, n.lw + 4, 16);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = COBALT;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = YELLOW;
+      ctx.strokeRect(n.lx - 3, ly - 9, n.lw + 6, 18);
+      ctx.fillStyle = YELLOW;
       ctx.fillText(n.label, n.lx + n.lw / 2, ly);
     }
     ctx.globalAlpha = 1;
@@ -420,12 +454,12 @@ export function initAsciiVortex(canvas, {
     s.zIndex = '60';
     s.minWidth = '230px';
     s.maxWidth = '300px';
-    s.background = CREAM;
-    s.border = '1.5px solid ' + COBALT;
-    s.color = COBALT;
+    s.background = PANEL;
+    s.border = '1.5px solid ' + CYAN;
+    s.color = TEXT;
     s.font = '400 12px/1.45 "DM Mono", ui-monospace, monospace';
     s.padding = '12px 14px';
-    s.boxShadow = '4px 4px 0 rgba(0,56,168,0.18)';
+    s.boxShadow = '4px 4px 0 rgba(0,229,255,0.18)';
     s.pointerEvents = 'auto';
 
     let pv = null;
@@ -435,7 +469,7 @@ export function initAsciiVortex(canvas, {
     head.textContent = n.label;
     head.style.cssText =
       'font-weight:500;font-size:12px;letter-spacing:.06em;' +
-      'border-bottom:1px solid rgba(0,56,168,.35);padding-bottom:6px;margin-bottom:8px;';
+      'border-bottom:1px solid rgba(0,229,255,.35);padding-bottom:6px;margin-bottom:8px;';
     el.appendChild(head);
 
     const body = document.createElement('div');
@@ -445,7 +479,7 @@ export function initAsciiVortex(canvas, {
       thumb.width = pv.coverCanvas.width;
       thumb.height = pv.coverCanvas.height;
       thumb.getContext('2d').drawImage(pv.coverCanvas, 0, 0);
-      thumb.style.cssText = 'width:64px;height:auto;flex:0 0 64px;border:1px solid ' + COBALT + ';';
+      thumb.style.cssText = 'width:64px;height:auto;flex:0 0 64px;border:1px solid ' + CYAN + ';';
       body.appendChild(thumb);
     }
     const info = document.createElement('div');
@@ -468,7 +502,8 @@ export function initAsciiVortex(canvas, {
     btn.textContent = 'IR AL PASILLO →';
     btn.style.cssText =
       'margin-top:10px;width:100%;min-height:26px;min-width:24px;padding:4px 10px;' +
-      'background:' + COBALT + ';color:' + CREAM + ';border:0;cursor:pointer;' +
+      'background:' + CYAN + ';color:#04121A;border:2px solid #000;cursor:pointer;' +
+      'box-shadow:3px 3px 0 #000;' +
       'font:500 12px "DM Mono", ui-monospace, monospace;letter-spacing:.05em;';
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();

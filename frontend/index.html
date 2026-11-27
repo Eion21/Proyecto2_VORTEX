@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VÓRTEX — Tienda de claves digitales · SQL Server Edition</title>
   <meta name="description" content="VÓRTEX: prototipo de tienda de claves digitales, gift cards, skins y cuentas demo ficticias. Precios en colones costarricenses (CRC).">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext x='1' y='13' font-size='13' fill='%230038A8'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext x='1' y='13' font-size='13' fill='%2300E5FF'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/tokens.css">
-  <link rel="stylesheet" href="css/app.css">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;1,600;1,700&family=Chakra+Petch:wght@400;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tokens.css?v=arcade2">
+  <link rel="stylesheet" href="css/app.css?v=arcade2">
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=arcade2"></script>
 </head>
 <body>
 
@@ -26,7 +26,7 @@
   <div class="grain" aria-hidden="true"></div>
 
   <noscript>
-    <p style="font-family:monospace;padding:16px;color:#0038A8">Este prototipo requiere JavaScript para el catálogo, la galería 3D y el carrito.</p>
+    <p style="font-family:monospace;padding:16px;color:#F2F5FF">Este prototipo requiere JavaScript para el catálogo, la galería 3D y el carrito.</p>
   </noscript>
 
   <!-- ═══════════ HEADER FIJO ═══════════ -->
@@ -95,7 +95,7 @@
 
       <div class="hero-horizon" aria-hidden="true">
         <svg viewBox="0 0 1440 96" preserveAspectRatio="none" focusable="false">
-          <path d="M0,0 H1440 V12 C1104,104 336,104 0,12 Z" fill="#0038A8"></path>
+          <path d="M0,0 H1440 V12 C1104,104 336,104 0,12 Z" fill="#111A2E" stroke="#00E5FF" stroke-width="2" vector-effect="non-scaling-stroke"></path>
         </svg>
       </div>
 
@@ -224,6 +224,10 @@
           <input id="f-q" type="search" placeholder="Título, SKU o marca…" autocomplete="off">
         </div>
         <div class="filter-field">
+          <label for="f-type">Tipo</label>
+          <select id="f-type"><option value="">Todos</option></select>
+        </div>
+        <div class="filter-field">
           <label for="f-category">Categoría</label>
           <select id="f-category"><option value="">Todas</option></select>
         </div>
@@ -326,6 +330,16 @@
         Zona de entrega
         <select id="ship-zone"><option value="DIGITAL">Digital (₡0)</option></select>
       </label>
+      <div id="checkout-addr-wrap" class="ship-addr-wrap" hidden>
+        <label class="ship-field" for="checkout-direccion">
+          Dirección de entrega física
+          <select id="checkout-direccion"></select>
+        </label>
+        <div id="checkout-addr-empty" class="vx-alert is-error" hidden>
+          <span>No tenés direcciones activas registradas para entrega física.</span>
+          <a href="#cuenta" id="checkout-addr-link" class="vx-btn vx-btn-outline vx-btn-sm">Agregar dirección en Mi Cuenta →</a>
+        </div>
+      </div>
       <dl class="sum-list">
         <div><dt>Subtotal</dt><dd id="sum-subtotal">₡0</dd></div>
         <div><dt>Descuento</dt><dd id="sum-discount">₡0</dd></div>

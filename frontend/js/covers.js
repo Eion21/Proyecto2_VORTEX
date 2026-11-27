@@ -1,4 +1,4 @@
-// VÓRTEX — js/covers.js  (W2: portadas procedurales risograph/halftone)
+// VÓRTEX — js/covers.js  (W2: portadas procedurales arcade/halftone, tema Item Shop)
 // Contrato (docs/CONTRACT.md §3):
 //   export function renderCover(product, { width = 680, height = 915 } = {}) → HTMLCanvasElement (cacheado por product.id+size)
 //   export function coverDataURL(product, opts)                              → string (toDataURL del anterior)
@@ -7,20 +7,29 @@
 
 const COVER_CACHE = new Map(); // `${id}|${w}x${h}` → canvas
 
-// Paleta estricta del sistema (WORKER_SPEC §1.1) — sin otros colores.
-const PAPER = '#F1E4CD';
-const PAGE = '#F7EFE0';
-const COBALT = '#0038A8';
-const DEEP = '#00267A';
-const SIGNAL = '#C83E2B';
-const WHITE = '#FFFFFF';
+// Paleta estricta del tema Arcade / Item Shop (home-b.html) — sin otros colores.
+const PANEL = '#111A2E';    // fondo principal
+const PANEL2 = '#17233D';   // fondo alterno
+const BORDER = '#2B3A5C';   // marco / borde / tinta fantasma
+const CYAN = '#00E5FF';
+const MAGENTA = '#FF2D7A';
+const YELLOW = '#FFD84D';
+const TEXT = '#F2F5FF';     // títulos
+const MUTED = '#8C97AD';    // metadatos
+const INK = '#0A0E1A';      // texto sobre amarillo/cian
 
-// Categorías con fondo crema (tinta cobalto) vs fondo cobalto (tinta crema).
-const LIGHT_CATS = new Set(['Game Keys', 'Gift Cards', 'DLC', 'Monedas']);
+// Tinta del arte geométrico según categoría
+const INK_BY_CAT = {
+  'Game Keys': CYAN,
+  'DLC': CYAN,
+  'Gift Cards': YELLOW,
+  'Monedas': YELLOW,
+  'Skins': MAGENTA,
+  'Cuentas Demo': MAGENTA,
+};
 
 const FONT_MONO = '"DM Mono", ui-monospace, monospace';
-const FONT_OSWALD = 'Oswald, "Arial Narrow", sans-serif';
-const FONT_NEWS = 'Newsreader, Georgia, serif';
+const FONT_DISPLAY = '"Barlow Condensed", "Chakra Petch", "Oswald", "Arial Narrow", sans-serif';
 
 // ---------------------------------------------------------------- utilidades
 
@@ -212,10 +221,9 @@ function roundRect(ctx, x, y, w, h, r) {
 function drawCover(ctx, p, w, h) {
   const rnd = mulberry32(hashString(String(p.id || 'VX')));
   const cat = p.categoria || 'Game Keys';
-  const dark = !LIGHT_CATS.has(cat);
-  const bg = dark ? COBALT : (hashString('bg:' + p.id) % 2 ? PAPER : PAGE);
-  const ink = dark ? PAPER : COBALT;   // tinta principal
-  const ink2 = dark ? PAGE : DEEP;     // segunda tinta (desalineación)
+  const bg = hashString('bg:' + p.id) % 2 ? PANEL2 : PANEL;
+  const ink = INK_BY_CAT[cat] || CYAN; // tinta principal (arte geométrico)
+  const ink2 = BORDER;                 // segunda tinta (desalineación)
   const u = w / 680;
   const pad = Math.round(w * 0.088);
 
@@ -224,8 +232,7 @@ function drawCover(ctx, p, w, h) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // ---- trama de puntos (halftone), más densa hacia el centro del ícono
-  ctx.fillStyle = ink;
+  // ---- trama de puntos (halftone) cian/BORDER, más densa hacia el centro del ícono
   const stepPx = Math.max(9, 13 * u);
   const icx = w / 2, icy = h * 0.42, maxd = Math.hypot(w, h) / 2;
   for (let y = stepPx / 2; y < h; y += stepPx) {
@@ -233,7 +240,9 @@ function drawCover(ctx, p, w, h) {
       const dist = Math.hypot(x - icx, y - icy) / maxd;
       const r = (0.45 + 0.95 * (1 - dist)) * stepPx * 0.16 * (0.75 + 0.5 * rnd());
       if (r <= 0.4) continue;
-      ctx.globalAlpha = dark ? 0.13 : 0.20;
+      const isLine = ((((x / stepPx) | 0) + ((y / stepPx) | 0)) % 3) === 0;
+      ctx.fillStyle = isLine ? BORDER : CYAN;
+      ctx.globalAlpha = isLine ? 0.40 : 0.14;
       ctx.beginPath();
       ctx.arc(x + (rnd() - 0.5) * 2.4, y + (rnd() - 0.5) * 2.4, r, 0, 6.2832);
       ctx.fill();
@@ -242,7 +251,7 @@ function drawCover(ctx, p, w, h) {
   ctx.globalAlpha = 1;
 
   // ---- marco doble con desalineación de registro
-  ctx.strokeStyle = ink;
+  ctx.strokeStyle = BORDER;
   ctx.lineWidth = Math.max(1.5, 2.4 * u);
   ctx.globalAlpha = 0.9;
   ctx.strokeRect(pad * 0.52, pad * 0.52, w - pad * 1.04, h - pad * 1.04);
@@ -256,24 +265,25 @@ function drawCover(ctx, p, w, h) {
     fs: Math.max(11, 19 * u), fg: ink, stroke: ink, u,
   });
   if (p.es_demo) {
-    chipBox(ctx, 'DEMO · ENTREGA SIMULADA', w - pad, topY, {
+    chipBox(ctx, 'DEMO · SIMULADA', w - pad, topY, {
       fs: Math.max(11, 15 * u),
-      fg: dark ? COBALT : PAGE,
-      bgFill: dark ? PAPER : COBALT,
+      fg: MAGENTA,
+      bgFill: INK,
+      stroke: MAGENTA,
       align: 'right', u,
     });
   }
 
-  // ---- marca (Newsreader italic) con segunda tinta desplazada
+  // ---- marca (Barlow Condensed / Chakra Petch) con segunda tinta desplazada
   const brand = String(p.marca || 'VÓRTEX').toUpperCase();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = 'italic 400 ' + Math.max(12, 30 * u) + 'px ' + FONT_NEWS;
+  ctx.font = '600 ' + Math.max(12, 30 * u) + 'px ' + FONT_DISPLAY;
   ctx.globalAlpha = 0.30;
   ctx.fillStyle = ink2;
   ctx.fillText(brand, w / 2 + 2.4 * u, h * 0.170 + 2 * u);
   ctx.globalAlpha = 0.92;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = TEXT;
   ctx.fillText(brand, w / 2, h * 0.170);
   ctx.globalAlpha = 1;
 
@@ -286,14 +296,14 @@ function drawCover(ctx, p, w, h) {
   drawIcon(ctx, cat, w / 2, icyC, sIcon, ink);
   ctx.globalAlpha = 1;
 
-  // ---- título Oswald 600, mayúsculas, ajuste de líneas (máx 3)
+  // ---- título (Barlow Condensed / Chakra Petch) 600, ajuste de líneas (máx 3)
   const maxTW = w - pad * 2;
   const title = String(p.nombre || 'PRODUCTO').toUpperCase();
   let size = 68 * u;
   let lines = wrapText(ctx, title, maxTW);
   const minSize = Math.max(22, 24 * u);
   for (;;) {
-    ctx.font = '600 ' + size + 'px ' + FONT_OSWALD;
+    ctx.font = '600 ' + size + 'px ' + FONT_DISPLAY;
     lines = wrapText(ctx, title, maxTW);
     const fits = lines.length <= 3 && lines.every((l) => ctx.measureText(l).width <= maxTW);
     if (fits || size <= minSize) break;
@@ -304,14 +314,14 @@ function drawCover(ctx, p, w, h) {
   const ty0 = h * 0.645 - blockH / 2 + size * 0.86; // baseline de la 1ª línea
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = '600 ' + size + 'px ' + FONT_OSWALD;
+  ctx.font = '600 ' + size + 'px ' + FONT_DISPLAY;
   ctx.fillStyle = ink2;
   ctx.globalAlpha = 0.30;
   for (let i = 0; i < lines.length; i++) {
     ctx.fillText(lines[i], w / 2 + 2.6 * u, ty0 + i * lh + 2.2 * u);
   }
   ctx.globalAlpha = 0.97;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = TEXT;
   for (let i = 0; i < lines.length; i++) {
     ctx.fillText(lines[i], w / 2, ty0 + i * lh);
   }
@@ -322,10 +332,10 @@ function drawCover(ctx, p, w, h) {
   const plat = String(p.plataforma || 'STEAM').toUpperCase();
   const reg = String(p.region || 'GLOBAL').toUpperCase();
   const chip = chipBox(ctx, plat + ' · ' + reg, pad, metaY, {
-    fs: Math.max(11, 16 * u), fg: dark ? PAPER : COBALT, stroke: ink, u,
+    fs: Math.max(11, 16 * u), fg: ink, stroke: BORDER, u,
   });
   ctx.font = '400 ' + Math.max(11, 12.5 * u) + 'px ' + FONT_MONO;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = MUTED;
   ctx.globalAlpha = 0.68;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -334,12 +344,12 @@ function drawCover(ctx, p, w, h) {
 
   if (p.descuento_pct != null && p.descuento_pct > 0) {
     chipBox(ctx, '-' + Math.round(p.descuento_pct) + '%', w - pad, metaY - 12 * u, {
-      fs: Math.max(11, 17 * u), fg: WHITE, bgFill: SIGNAL, align: 'right', u,
+      fs: Math.max(11, 17 * u), fg: INK, bgFill: YELLOW, align: 'right', u,
     });
   }
   if (p.precio_anterior != null && p.precio_anterior > (p.precio || 0)) {
     ctx.font = '400 ' + Math.max(11, 17 * u) + 'px ' + FONT_MONO;
-    ctx.fillStyle = ink;
+    ctx.fillStyle = MUTED;
     ctx.globalAlpha = 0.55;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
@@ -351,7 +361,7 @@ function drawCover(ctx, p, w, h) {
     ctx.globalAlpha = 1;
   }
   ctx.font = '500 ' + Math.max(13, 27 * u) + 'px ' + FONT_MONO;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = CYAN;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(fmtCRC(p.precio), w - pad, metaY + 66 * u);
@@ -360,7 +370,7 @@ function drawCover(ctx, p, w, h) {
 
   // ---- pie de marca
   ctx.font = '500 ' + Math.max(11, 12 * u) + 'px ' + FONT_MONO;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = MUTED;
   ctx.globalAlpha = 0.55;
   ctx.textAlign = 'center';
   ctx.fillText('✦ VÓRTEX', w / 2, h - pad * 0.52 - 10 * u);

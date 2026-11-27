@@ -6,8 +6,9 @@
  *   · `#cuenta`  → `<div id="account-mount">` → `mountAccountView()`
  *
  * Contrato: `docs/BACKEND_CONTRACT.md` §3.2 (funciones del adaptador) y §3.3
- * (módulos de vistas). Paleta risograph estricta (`#F1E4CD` / `#F7EFE0` /
- * `#0038A8` / `#C83E2B`) con Oswald + Newsreader + DM Mono.
+ * (módulos de vistas). Paleta Arcade / Item Shop: superficies `#111A2E` /
+ * `#17233D`, acento cyan `#00E5FF` (texto `#04121A` encima), alerta magenta
+ * `#FF2D7A` y acento amarillo `#FFD84D` (texto `#0A0E1A` encima).
  *
  * Reglas de esta capa:
  *  · NO hay lógica de negocio: todo pasa por `data_adapter.js`.
@@ -169,23 +170,38 @@ function etiquetaEstado(estado) {
 }
 
 /**
- * Crea un badge de estado usando SOLO las clases existentes de `app.css`
- * (`.badge` neutro y `.badge-signal` en `--signal`) más un acento inline con
- * los tokens del sistema: así esta vista no depende de CSS nuevo.
+ * Crea un badge de estado con la paleta Arcade / Item Shop. La clase
+ * `.badge-signal` cubre el caso magenta (Cancelado); el resto de variantes se
+ * resuelve con acentos inline sobre los tokens del sistema.
+ *
+ * Contraste garantizado (nunca texto claro sobre cyan):
+ *   · activos   → fondo cyan, borde negro, texto `#04121A`
+ *   · Pendiente → fondo `#17233D`, borde y texto amarillos
+ *   · Cancelado → `.badge-signal` (fondo magenta, texto blanco)
  */
 function badgeEstado(estado) {
   const texto = String(estado ?? '').trim();
   if (texto === 'Cancelado') {
-    return el('span', { className: 'badge badge-signal', text: etiquetaEstado(texto) });
+    const cancelado = el('span', { className: 'badge badge-signal', text: etiquetaEstado(texto) });
+    // refuerzo inline: `Cancelado` es SIEMPRE magenta con texto blanco
+    cancelado.style.background = 'var(--magenta, #FF2D7A)';
+    cancelado.style.borderColor = '#000000';
+    cancelado.style.color = 'var(--on-magenta, #FFFFFF)';
+    return cancelado;
   }
   const nodo = el('span', { className: 'badge', text: etiquetaEstado(texto) });
-  // cobalto sólido para los estados "vivos" del flujo de entrega
   if (['Confirmado', 'En preparacion', 'Enviado', 'Entregado'].includes(texto)) {
-    nodo.style.background = 'var(--cobalt)';
-    nodo.style.borderColor = 'var(--cobalt)';
-    nodo.style.color = 'var(--page)';
+    nodo.style.background = 'var(--cyan, #00E5FF)';
+    nodo.style.borderColor = '#000000';
+    nodo.style.color = 'var(--on-cyan, #04121A)';
+  } else if (texto === 'Pendiente') {
+    nodo.style.background = 'var(--surface-2, #17233D)';
+    nodo.style.borderColor = 'var(--yellow, #FFD84D)';
+    nodo.style.color = 'var(--yellow, #FFD84D)';
   } else {
-    nodo.style.color = 'var(--cobalt-60)';
+    nodo.style.background = 'var(--surface-2, #17233D)';
+    nodo.style.borderColor = 'var(--border, #2B3A5C)';
+    nodo.style.color = 'var(--muted, #8C97AD)';
   }
   return nodo;
 }
@@ -344,7 +360,7 @@ function tabla(columnas, filas, { vacio = 'Sin datos.' } = {}) {
   return wrap;
 }
 
-/** Aviso `DEMO · ENTREGA SIMULADA` (badge cobalto del contrato). */
+/** Aviso `DEMO · ENTREGA SIMULADA` (badge de acento del contrato). */
 function badgeDemo() {
   return el('span', { className: 'badge badge-demo', text: 'DEMO · ENTREGA SIMULADA' });
 }
@@ -352,7 +368,7 @@ function badgeDemo() {
 /** Ornamento ✦ del sistema (solo decorativo, aria-hidden). */
 function ornamento() {
   const marca = el('span', { html: '✦', 'aria-hidden': 'true' });
-  marca.style.color = 'var(--cobalt)';
+  marca.style.color = 'var(--yellow, #FFD84D)';
   marca.style.marginRight = '6px';
   return marca;
 }
@@ -1205,8 +1221,11 @@ export async function mountAccountView(container, { onLogout, onNavigate, showTo
     function pintarEstrellas() {
       botonesEstrella.forEach((btn, indice) => {
         const on = indice + 1 <= estrellas.valor;
-        btn.style.background = on ? 'var(--cobalt)' : 'transparent';
-        btn.style.color = on ? 'var(--white)' : 'var(--cobalt)';
+        // estrella activa: relleno amarillo con texto oscuro (contraste alto);
+        // inactiva: superficie oscura con texto atenuado
+        btn.style.background = on ? 'var(--yellow, #FFD84D)' : 'var(--surface-2, #17233D)';
+        btn.style.borderColor = on ? '#000000' : 'var(--border, #2B3A5C)';
+        btn.style.color = on ? 'var(--on-yellow, #0A0E1A)' : 'var(--muted, #8C97AD)';
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     }
