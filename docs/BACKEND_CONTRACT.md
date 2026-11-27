@@ -1,7 +1,16 @@
 # VÓRTEX — Contrato Backend Rust + Frontend Fase 2 (ES LEY)
 
 Raíz del proyecto: `/run/media/jervis/DATOS/Documentos/Bases/Proyecto2_VORTEX/`.
-Contrato SQL: `docs/SQL_CONTRACT.md` (45 SPs totales: 35 en `sql/03_procedimientos.sql` + 10 en `sql/06_reportes.sql`, y 4 vistas en `sql/04_vistas.sql`).
+Contrato SQL: `docs/SQL_CONTRACT.md` (45 SPs totales = 35 en `sql/03_procedimientos.sql` + 10 en `sql/06_reportes.sql`, y 4 vistas en `sql/04_vistas.sql`).
+
+## ADENDA — ESTADO FINAL CONFIRMADO (Fase 3 · tema Arcade / Item Shop)
+
+> **Estado real verificado contra el código (commit `3193dbf`):**
+> - **45 SPs confirmados** (35 en `03_procedimientos.sql`, incluidos los 6 de soporte del Bloque 7B + los 10 reportes `sp_reporte_r1..r10` en `06_reportes.sql`) + 4 vistas + 2 triggers multi-fila con `SESSION_CONTEXT` + 28 tablas 3FN / 40 FK `ON DELETE NO ACTION` / 6 índices no agrupados.
+> - **42/42 pruebas `cargo test`** (suite unitaria `#[cfg(test)]` de `backend/src/`, Argon2id/JWT/cookies/no-cache incluidos).
+> - **`GET /api/catalog`** acepta `tipo_producto_id` (filtro separado Tipo, alimenta `#f-type`) además de `categoria_id` (Categoría, `#f-category`); facetas desde `sp_facetas_catalogo`.
+> - **`POST /api/checkout`** recibe `direccion_id` (entero) y `tipo_entrega` (`'Digital'` | `'FisicoSimulado'`); si la entrega es física y falta `direccion_id`, el handler toma la dirección principal activa del cliente vía `sp_listar_direcciones` y, sin ninguna, deja pasar el error 400 real de `sp_confirmar_pedido`.
+> - **`Cache-Control: no-cache`** en las respuestas de `.js`/`.css` estáticos (middleware `no_cache_assets` en `main.rs`; el `?v=arcade2` del query string no afecta la resolución de ruta).
 
 ---
 
@@ -9,7 +18,7 @@ Contrato SQL: `docs/SQL_CONTRACT.md` (45 SPs totales: 35 en `sql/03_procedimient
 
 | Worker | Archivos |
 |---|---|
-| `sql-support` (DeepSeek) | `sql/03_procedimientos.sql` (solo anexar bloque de 6 SPs + GRANTs al final, sin alterar los 29 existentes), `.gitignore`, `backend/.env.example` |
+| `sql-support` (DeepSeek) | `sql/03_procedimientos.sql` (solo anexar bloque de 6 SPs + GRANTs al final, sin alterar los 29 existentes → **35 en total**; junto a los 10 de `06_reportes.sql` suman los **45 SPs** confirmados), `.gitignore`, `backend/.env.example` |
 | `rust-core` (DeepSeek) | `backend/Cargo.toml`, `backend/src/config.rs`, `backend/src/error.rs`, `backend/src/db.rs`, `backend/src/auth.rs`, `backend/src/models.rs`, `backend/src/routes/mod.rs`, `backend/src/main.rs` |
 | `rust-routes-shop` (GLM) | `backend/src/routes/auth.rs`, `backend/src/routes/shop.rs` |
 | `rust-routes-admin` (DeepSeek) | `backend/src/routes/admin.rs`, `backend/src/routes/reports.rs` |
@@ -130,7 +139,7 @@ pub struct AppState {
 ### 2.2 Tienda, Carrito, Checkout y Reseñas (`routes/shop.rs`)
 | Método y Ruta | Auth | SPs usados | Request / Response |
 |---|---|---|---|
-| `GET /api/catalog` | Pública | `sp_buscar_productos`, `sp_facetas_catalogo` | Query: `q`, `categoria_id`, `categoria`, `tipo_producto`, `marca_id`, `marca`, `plataforma_id`, `plataforma`, `region_id`, `region`, `precio_min`, `precio_max`, `solo_ofertas`, `solo_destacados` → `200 { productos: [...], facetas: { marcas, categorias, tipos, plataformas, regiones, precio_min, precio_max } }` |
+| `GET /api/catalog` | Pública | `sp_buscar_productos`, `sp_facetas_catalogo` | Query: `q`, `categoria_id`, `categoria`, **`tipo_producto_id`** (filtro separado **Tipo**, alimenta `#f-type`; si llega el id se resuelve su nombre exacto para `sp_buscar_productos`), `tipo_producto`, `marca_id`, `marca`, `plataforma_id`, `plataforma`, `region_id`, `region`, `precio_min`, `precio_max`, `solo_ofertas`, `solo_destacados` → `200 { productos: [...], facetas: { marcas, categorias (10 de `dbo.Categoria`), tipos (6 de `dbo.TipoProducto`, con `tipo_producto_id`), plataformas, regiones, precio_min, precio_max } }` |
 | `GET /api/facets` | Pública | `sp_facetas_catalogo` | `200 { marcas, categorias, tipos, plataformas, regiones, precio_min, precio_max }` |
 | `GET /api/products/:id` | Pública | `sp_obtener_producto` (acepta numérico `producto_id` o `sku`) | `200 { producto, resenas, relacionados }` |
 | `GET /api/shipping-zones` | Pública | `sp_listar_zonas_envio` | `200 { zonas: [{ zona_id, codigo, nombre, tarifa }] }` |
@@ -139,8 +148,8 @@ pub struct AppState {
 | `PUT /api/cart` | `AuthUser` | `sp_carrito_actualizar` + `sp_carrito_obtener` | Body: `{ producto_id, cantidad }` → `200 { carrito }` |
 | `DELETE /api/cart/:producto_id` | `AuthUser` | `sp_carrito_eliminar` + `sp_carrito_obtener` | `200 { carrito }` |
 | `PUT /api/cart/zone` | `AuthUser` | `sp_carrito_zona_envio` + `sp_carrito_obtener` | Body: `{ zona_envio_id }` → `200 { carrito }` |
-| `POST /api/cart/promo` | `AuthUser` | `sp_carrito_aplicar_promocion` + `sp_carrito_obtener` | Body: `{ codigo: string | null }` → `200 { carrito }` |
-| `POST /api/checkout` | `AuthUser` | `sp_confirmar_pedido` (OUTPUT) | Body: `{ direccion_id?, zona_envio_id?, metodo_pago_id?, codigo_promocion? }` → `201 { pedido_id, estado: "Confirmado", total, detalle }` |
+| `POST /api/cart/promo` | `AuthUser` | `sp_carrito_aplicar_promocion` + `sp_carrito_obtener` | Body: `{ codigo: string \| null }` → `200 { carrito }` |
+| `POST /api/checkout` | `AuthUser` | `sp_confirmar_pedido` (OUTPUT); respaldo con `sp_listar_direcciones` | Body: `{ direccion_id? (entero), tipo_entrega? ('Digital' \| 'FisicoSimulado'), zona_envio_id?, metodo_pago_id?, codigo_promocion? }` → `201 { pedido_id, estado: "Confirmado", total, detalle }`. **Checkout físico simulado:** `es_entrega_fisica()` considera `tipo_entrega = "FisicoSimulado"` (comparación insensible a mayúsculas) O zona distinta de DIGITAL; si es física y falta `direccion_id`, el handler toma la dirección principal activa del cliente (`sp_listar_direcciones`, ya ordena `es_principal DESC, direccion_id`); sin ninguna dirección activa deja pasar el error 400 real de `sp_confirmar_pedido` |
 | `POST /api/orders/:id/cancel` | `AuthUser` | `sp_obtener_detalle_pedido` (check dueño/admin) + `sp_cancelar_pedido` | Body: `{ motivo? }` → `200 { ok: true, pedido_id, estado: "Cancelado" }` |
 | `POST /api/products/:id/reviews` | `AuthUser` | `sp_crear_resena` | Body: `{ calificacion, comentario }` → `201 { resena }` |
 
@@ -168,7 +177,7 @@ pub struct AppState {
 | `GET /api/admin/orders` | `sp_reporte_r10` (`estado`, `desde`, `hasta`, `cliente_id`) |
 | `GET /api/admin/orders/:id` | `sp_obtener_detalle_pedido` |
 | `PUT /api/admin/orders/:id/status` | `sp_cambiar_estado_pedido` (`estado_nuevo`, `observacion`, `usuario_id` del JWT) |
-| `GET /api/admin/audit` | `sp_auditoria_listar` (`tipo`: `precios|estados|ambas`, `top`) |
+| `GET /api/admin/audit` | `sp_auditoria_listar` (`tipo`: `precios\|estados\|ambas`, `top`) |
 
 ### 2.4 Reportes Analíticos (`routes/reports.rs` — TODOS requieren `AdminUser`)
 - `GET /api/reports/r1` (`anio?`, `top?`, `pedidos_minimos?`) → `sp_reporte_r1` → `{ reporte: "r1", columnas: [...], filas: [...] }`
